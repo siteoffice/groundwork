@@ -47,12 +47,20 @@ async function rotatedName($: EngineInterface, path: string, nowIso: string): Pr
   return name
 }
 
+// A rotation whose copy differed in size is not repeated for the same log: the log is kept as it was,
+// so a retry would only add one more full copy per call.
+let badRotation: { path: string; length: number } | null = null
+
 async function appendLine($: EngineInterface, path: string, entry: Record<string, unknown>, nowIso: string) {
   let old = (await $.fs.exists(path)) ? String(await $.fs.read(path)) : ''
   if (old.length >= ROTATE_AT) {
+    if (badRotation && badRotation.path === path && badRotation.length === old.length) throw new Error('the rotated copy of the log differed in size, not retried')
     const copy = await rotatedName($, path, nowIso)
     await $.fs.write(copy, old)
-    if ((await $.fs.stat(copy)).size !== (await $.fs.stat(path)).size) throw new Error('the rotated copy of the log differs in size')
+    if ((await $.fs.stat(copy)).size !== (await $.fs.stat(path)).size) {
+      badRotation = { path, length: old.length }
+      throw new Error('the rotated copy of the log differs in size')
+    }
     old = ''
   }
   await $.fs.write(path, old + JSON.stringify(entry) + '\n')

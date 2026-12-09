@@ -14,14 +14,14 @@ const filler = (bytes: number) => ('x'.repeat(bytes - 1) + '\n')
 
 // A host with a small file system. Like the real one, a read or a write over 4 MiB rejects.
 // `reads` counts the bytes read from the log; `writes` records every write path in order.
-function world(files: Record<string, string>, over: { failLogWrite?: boolean } = {}) {
+function world(files: Record<string, string>, over: { failLogWrite?: boolean; skewCopySize?: boolean } = {}) {
   const reads: Record<string, number> = {}
   const writes: string[] = []
   const setup = ($: unknown, on: any, mode = 'read-only') => {
     const clock = mock.clock(on, { now: NOW })
     on('session.cwd', () => ({ value: 'C:/work/shop' }))
     on('fs.exists', (_: unknown, e: { path: string }) => ({ value: POLICY_RX.test(norm(e.path)) || norm(e.path) in files }))
-    on('fs.stat', (_: unknown, e: { path: string }) => ({ value: { kind: 'file', size: (files[norm(e.path)] ?? '').length, mtimeMs: 0, isLink: false } }) as never)
+    on('fs.stat', (_: unknown, e: { path: string }) => ({ value: { kind: 'file', size: (files[norm(e.path)] ?? '').length + (over.skewCopySize && norm(e.path) !== LOG ? 1 : 0), mtimeMs: 0, isLink: false } }) as never)
     on('fs.read', (_: unknown, e: { path: string }) => {
       const p = norm(e.path)
       if (POLICY_RX.test(p)) return { value: policyText({ mode }) }
@@ -107,6 +107,16 @@ describe('agent log: append and rotation', () => {
     expect(w.rotated().length).toBe(2)
     expect(w.files[first as string].length).toBe(2 * MIB)
     expect(w.files[second as string].length).toBe(3 * MIB)
+  })
+
+  test('F2: a copy that differs in size is not repeated on the next calls, and the log stays as it was', async ($, on) => {
+    const w = world({ [LOG]: filler(2 * MIB) }, { skewCopySize: true })
+    w.setup($, on)
+    await deny($)
+    await deny($)
+    await deny($)
+    expect(w.rotated().length).toBe(1)
+    expect(w.files[LOG].length).toBe(2 * MIB)
   })
 
   test('row R1: a log of 4,194,225 bytes (the stalled one) rotates and writes again', async ($, on) => {
