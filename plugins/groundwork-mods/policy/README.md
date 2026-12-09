@@ -17,6 +17,7 @@ The rules an agent follows in a folder that uses Groundwork. They sit in one pla
 5. **Every write is logged.** One line per write in `.groundwork\agent-log.ndjson`: when, what,
    a receipt id and an undo note. For a file the agent changed, the old copy is kept in
    `.groundwork\undo\` so the undo note is one copy command. Blocked attempts are logged too.
+   The log rotates at 1 MiB: the full log is copied to `agent-log.<UTC yyyyMMdd-HHmmss>.ndjson` in the same folder, nothing is deleted, and a new log starts. If a log line cannot be written, the policy still decides as before and the Setup Doctor shows "Agent log: the last write failed".
 6. **Nobody edits the rules but you.** The agent can never write into `.groundwork\`.
 
 ## Change the mode

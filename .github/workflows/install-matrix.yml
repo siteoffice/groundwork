@@ -97,7 +97,7 @@ jobs:
 
       - name: Mods floor
         if: steps.mods.outputs.result == 'proven'
-        run: python scripts/ci_report.py floor --suite mods --floor 206 --log "$RUNNER_TEMP/mods.txt"
+        run: python scripts/ci_report.py floor --suite mods --floor 219--log "$RUNNER_TEMP/mods.txt"
 
       - name: Install probe, marketplace add
         run: python scripts/ci_report.py probe --name "marketplace add" -- claude plugin marketplace add "$GITHUB_WORKSPACE"

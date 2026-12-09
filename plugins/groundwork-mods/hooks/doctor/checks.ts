@@ -210,6 +210,16 @@ export function buildReport(f: DoctorFacts): Probe[] {
     }
   }
   out.push(probe)
+  if (f.agentLog) {
+    out.push({
+      id: 'agentlog',
+      title: 'Agent log: the last write failed: ' + f.agentLog.reason,
+      level: 'recommended',
+      ok: false,
+      why: 'The policy kept deciding, but one log line was not written, so the Rules panel can show no log.',
+      note: 'Failed at ' + f.agentLog.at + '.',
+    })
+  }
   return out
 }
 

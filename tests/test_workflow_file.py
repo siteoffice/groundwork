@@ -95,7 +95,7 @@ def test_triggers():
 
 def test_floors_in_workflow():
     text = _text()
-    for floor in (991, 190, 206):
+    for floor in (991, 190, 219):
         assert re.search(r"--floor %d\b" % floor, text), "--floor %d missing" % floor
     # The root floor is per OS, read from the matrix.
     assert "--suite root --floor ${{ matrix.root_floor }}" in text

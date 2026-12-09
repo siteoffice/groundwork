@@ -28,9 +28,44 @@ async function loadPolicy($: EngineInterface, root: string): Promise<Policy> {
 
 let counter = 0
 
-async function append($: EngineInterface, path: string, entry: Record<string, unknown>) {
-  const old = (await $.fs.exists(path)) ? String(await $.fs.read(path)) : ''
+// The log is bounded by rotation: a log of 1 MiB or more is copied to a dated name before a new one
+// starts. The host has no append and no rename, so a write reads the old log (under 1 MiB) and writes
+// it back with the new line; a rotation reads it once, for the copy, and checks the copy by size.
+// Nothing is ever deleted. The log is plain text, so its length in characters stands for its size.
+const ROTATE_AT = 1048576
+
+let held: { at: string; reason: string } | null = null
+
+// The last failed log write, for the Setup Doctor; a later good write clears it.
+export const agentLogFailure = () => held
+
+async function rotatedName($: EngineInterface, path: string, nowIso: string): Promise<string> {
+  const stamp = nowIso.replace(/[-:]/g, '').replace('T', '-').slice(0, 15)
+  const base = path.slice(0, path.lastIndexOf('/') + 1) + 'agent-log.' + stamp
+  let name = base + '.ndjson'
+  for (let n = 2; await $.fs.exists(name); n += 1) name = base + '-' + n + '.ndjson'
+  return name
+}
+
+async function appendLine($: EngineInterface, path: string, entry: Record<string, unknown>, nowIso: string) {
+  let old = (await $.fs.exists(path)) ? String(await $.fs.read(path)) : ''
+  if (old.length >= ROTATE_AT) {
+    const copy = await rotatedName($, path, nowIso)
+    await $.fs.write(copy, old)
+    if ((await $.fs.stat(copy)).size !== (await $.fs.stat(path)).size) throw new Error('the rotated copy of the log differs in size')
+    old = ''
+  }
   await $.fs.write(path, old + JSON.stringify(entry) + '\n')
+}
+
+// A failed write never changes the decision: it is kept for the Doctor and the policy goes on.
+async function append($: EngineInterface, path: string, entry: Record<string, unknown>, nowIso: string) {
+  try {
+    await appendLine($, path, entry, nowIso)
+    held = null
+  } catch (err) {
+    held = { at: nowIso, reason: String((err as Error)?.message ?? err).replace(/\s+/g, ' ').slice(0, 120) }
+  }
 }
 
 export const registerPolicy: Register = on => {
@@ -66,7 +101,7 @@ export const registerPolicy: Register = on => {
     const log = root + '/' + policy.log
 
     if (d.action === 'deny') {
-      await append($, log, { ts: nowIso, tool, decision: 'denied', kind: d.kind, why: d.why }).catch(() => undefined)
+      await append($, log, { ts: nowIso, tool, decision: 'denied', kind: d.kind, why: d.why }, nowIso)
       return { deny: 'Groundwork policy: ' + d.why + '.' }
     }
     if (d.action === 'allow') return next(e)
@@ -92,7 +127,7 @@ export const registerPolicy: Register = on => {
     await append($, log, {
       ts: nowIso, tool, decision: failed ? 'failed' : 'written', kind: d.kind, target: d.target,
       receipt, undo,
-    }).catch(() => undefined)
+    }, nowIso)
     if (failed || ran.deny !== undefined) return ran
     return { ...ran, context: [...(ran.context ?? []), 'Groundwork receipt ' + receipt + '. ' + undo] }
   }).catch(($, e, next) => (next.called ? next(e) : { deny: 'Groundwork policy: the policy check failed, so this call was stopped. Run the Setup Doctor.' }))
