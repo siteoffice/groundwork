@@ -17,6 +17,8 @@ export type DoctorFacts = {
   statusLine: boolean
   /** BurnMon's snapshot: file there, and its age from written_at (null when it cannot be read). */
   burnmon: { exists: boolean; ageSeconds: number | null }
+  /** The last failed write of the agent log (time and reason), or none. */
+  agentLog?: { at: string; reason: string } | null
 }
 
 /** What the Fleet keeps of a fresh BurnMon snapshot: the counts, and the group of each session item by session id. */

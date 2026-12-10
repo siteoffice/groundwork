@@ -12,6 +12,7 @@ import { buildReport, summary } from './checks'
 import { engineFor, engineIO } from '../engine'
 import type { IgnoredReason } from '../engine'
 import { readBurnmon } from '../burnmon'
+import { agentLogFailure } from '../policy/register'
 import type { DoctorFacts } from '../types'
 
 const PANE = 'groundwork-doctor'
@@ -102,6 +103,7 @@ async function gather($: EngineInterface): Promise<DoctorFacts> {
     needsBell,
     statusLine: !!settings.statusLine,
     burnmon: await readBurnmon($, home),
+    agentLog: agentLogFailure(),
   }
 }
 
