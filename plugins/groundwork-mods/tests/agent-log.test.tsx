@@ -19,7 +19,7 @@ function world(files: Record<string, string>, over: { failLogWrite?: boolean; sk
   const writes: string[] = []
   const setup = ($: unknown, on: any, mode = 'read-only') => {
     const clock = mock.clock(on, { now: NOW })
-    on('session.cwd', () => ({ value: 'C:/work/shop' }))
+    on('session.cwd', () => ({ value: '/work/shop' }))
     on('fs.exists', (_: unknown, e: { path: string }) => ({ value: POLICY_RX.test(norm(e.path)) || norm(e.path) in files }))
     on('fs.stat', (_: unknown, e: { path: string }) => ({ value: { kind: 'file', size: (files[norm(e.path)] ?? '').length + (over.skewCopySize && norm(e.path) !== LOG ? 1 : 0), mtimeMs: 0, isLink: false } }) as never)
     on('fs.read', (_: unknown, e: { path: string }) => {
@@ -144,7 +144,7 @@ async function doctorShowsFailure($: any, on: any, w: ReturnType<typeof world>, 
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   on('command.run', () => ({}) as never)
   on('tool.call', () => ({ result: { ok: true } }) as never)
-  await $.session.start({ cwd: 'C:/work/shop', surface: 'terminal', isInteractive: true })
+  await $.session.start({ cwd: '/work/shop', surface: 'terminal', isInteractive: true })
   await steps()
   await $.command.run({ command: 'setup-doctor', presentation: { isFullscreen: false, columns: 160 } } as never)
   await clock.advance(10)
