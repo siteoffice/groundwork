@@ -3,6 +3,10 @@
 All notable changes. The version is one clock for the whole repository: `groundwork`,
 `groundwork-mods` and the marketplace move together.
 
+## 0.7.1
+
+- **The handover skill drops its 300-word cap.** The skill now asks for a document short enough to read in a minute, with the same six sections.
+
 ## 0.7.0
 
 - **Snippet generator and snippet lint, off by default.** `engine\snip\snip.py` prints every

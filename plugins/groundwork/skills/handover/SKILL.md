@@ -11,7 +11,7 @@ chat from that document instead of from the whole history.
 
 ## What to produce
 
-One markdown document, under 300 words, with exactly these sections:
+One markdown document, short enough to read in a minute, with exactly these sections:
 
 1. **Goal**: what this work is trying to achieve, one or two lines.
 2. **Done**: what is finished, as facts, not activities.
@@ -21,7 +21,7 @@ One markdown document, under 300 words, with exactly these sections:
 5. **Next step**: the single first thing the next chat should do.
 6. **Files**: full paths of every file created or changed, if any.
 
-Verification: all six sections are present, the document is under 300 words, every
+Verification: all six sections are present, every
 decision carries its reason inline, and Next step names exactly one action, not a
 list of options.
 
