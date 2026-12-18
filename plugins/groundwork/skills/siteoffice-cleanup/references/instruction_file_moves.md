@@ -48,6 +48,8 @@ loads it.
    Edit alike), write the compacted file via a bash heredoc and confirm with `wc -c`, never trust
    a Read-back. If the compacted file itself lands over that threshold (an 80-line target can
    still exceed 7 KB with wide tables or long paths), it must be written the same way.
+7. Every pinned string (pass 3 in `SKILL.md`) is present in the compacted file, and the tests that
+   read the file pass locally.
 
 ## Worked example: a tree-wide root AGENTS.md, 2026-09-09
 
