@@ -3,6 +3,10 @@
 All notable changes. The version is one clock for the whole repository: `groundwork`,
 `groundwork-mods` and the marketplace move together.
 
+## 0.9.0
+
+- **The agent policy can be switched off for named folders.** Before, the policy pack ran in every folder: a session in a folder with no policy file was read-only, and its first denied call made a `.groundwork` folder there (measured 2026-12-20 in an empty folder: the write was denied and `.groundwork\agent-log.ndjson` appeared). A new plugin setting `policyOffFolders` takes folder paths separated by semicolons. A session that starts in one of them, or below one, gets no check, no log and no undo copy, and nothing is written into that folder. The match is on the session's working folder only; a session that starts elsewhere is checked as before, also when it writes into a listed folder. Empty by default, so nothing changes until you fill it in. Any session that can edit your settings can change this list, so keep it short. See `plugins\groundwork-mods\policy\README.md`.
+
 ## 0.8.0
 
 - **A person can name the exact tools that may send.** The agent policy blocks an MCP tool whose name holds a send word such as "post" or "reply", even when it only posts to your own conversation, as a Claude project thread does. A new list `send.allowTools` in `agent-policy.json` holds full tool names that skip the send-word check. It is empty by default, takes exact names only, applies in both modes, and leaves the delete rule, the protected folder and the shell send rule as they are. A listed call is still logged, and the Setup Doctor names the list. See `plugins\groundwork-mods\policy\README.md`, rule 3.

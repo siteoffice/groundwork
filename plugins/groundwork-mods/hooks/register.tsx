@@ -1,4 +1,5 @@
-// Groundwork mods: the Setup Doctor and the agent policy pack, always on, plus two switches, both
+// Groundwork mods: the Setup Doctor and the agent policy pack, always on (the pack passes every
+// call through in the folders named in `policyOffFolders`), plus two switches, both
 // off by default: `fleet` (the Fleet) and `gitLane` (the Git lane). A switch that is off registers
 // no hook at all. One module so the plugin loads one file; each part registers its own hooks.
 

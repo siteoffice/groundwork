@@ -247,6 +247,7 @@ and nothing is registered for you.
 |---|---|---|
 | `fleet` (the Fleet) | off | `/config`, Groundwork Mods row "Fleet", or `pluginConfigs` in `settings.json` |
 | `gitLane` (the Git lane) | off | `/config`, Groundwork Mods row "Git lane", or `pluginConfigs` in `settings.json` |
+| `policyOffFolders` (agent policy off in these folders) | empty | `/config`, Groundwork Mods row "Policy off in these folders", or `pluginConfigs` in `settings.json`; folder paths separated by semicolons |
 | `mode` of the agent policy | `read-only` (`work` lets the agent write in the project) | `.groundwork\agent-policy.json` in your project; it overrides the plugin's `plugins\groundwork-mods\policy\agent-policy.json` |
 | Retro `period_days` | 30 | `<root>\retro\config.json` |
 | Retro `token_ceiling` | empty (stored for the later apply step only) | `<root>\retro\config.json` |

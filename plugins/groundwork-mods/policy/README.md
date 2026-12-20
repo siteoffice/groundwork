@@ -43,6 +43,23 @@ In read-only mode a command also has to be free of script blocks (`{`), sub-expr
 `@(`) and flags that name an output file or a program to run (`--output`, `--pre`,
 `--upload-pack`, `--ext-diff`, `--textconv`). Those turn a read into a write or a run.
 
+## Switch the policy off for a folder
+
+With no policy file, a folder still gets the plugin's file: read-only, and a `.groundwork\` folder
+with a log after the first blocked call. For a folder that should get no check and no log at all,
+name it in the plugin setting `policyOffFolders`, paths separated by semicolons:
+
+```json
+{ "pluginConfigs": { "groundwork-mods": { "options": { "policyOffFolders": "C:\\clients;D:\\scratch" } } } }
+```
+
+A session that starts in a listed folder, or below one, runs every tool call without the policy.
+Nothing is read from or written into that folder for the policy. The match is on the folder the
+session starts in, not on the file a call touches: a session that starts elsewhere is checked as
+before, also when it writes into a listed folder. Start a new session after a change. This setting
+lives in your Claude Code settings, not in `.groundwork\`, so an agent that may edit those settings
+can change it. Keep the list short.
+
 ## Record an approval to delete
 
 A person writes this file; the agent cannot. `.groundwork\approvals.json`:

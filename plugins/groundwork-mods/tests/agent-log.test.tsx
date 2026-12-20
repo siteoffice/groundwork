@@ -196,6 +196,43 @@ describe('agent log: a failed write', () => {
   })
 })
 
+describe('policy off in a folder: no check, no log', () => {
+  const passThrough = (on: any) => on('tool.call', () => ({ result: { ok: true } }) as never)
+
+  test('a session in a listed folder writes freely and nothing lands in .groundwork', { options: { policyOffFolders: '/work/shop' } }, async ($, on) => {
+    const w = world({})
+    w.setup($, on)
+    passThrough(on)
+    const out = await deny($)
+    expect((out as { deny?: string }).deny).toBeUndefined()
+    expect(w.writes).toEqual([])
+  })
+
+  test('a folder below a listed one is off too, whatever the case, slashes or spaces', { options: { policyOffFolders: ' C:\\elsewhere ; \\WORK\\ ' } }, async ($, on) => {
+    const w = world({})
+    w.setup($, on)
+    passThrough(on)
+    const out = await deny($)
+    expect((out as { deny?: string }).deny).toBeUndefined()
+    expect(w.writes).toEqual([])
+  })
+
+  test('a folder whose name only starts the same stays checked', { options: { policyOffFolders: '/work/sho' } }, async ($, on) => {
+    const w = world({})
+    w.setup($, on)
+    const out = await deny($)
+    expect(String((out as { deny?: string }).deny)).toContain('Groundwork policy')
+    expect(w.files[LOG]?.split('\n').filter(Boolean).length).toBe(1)
+  })
+
+  test('an empty setting checks every folder', { options: { policyOffFolders: '' } }, async ($, on) => {
+    const w = world({})
+    w.setup($, on)
+    const out = await deny($)
+    expect(String((out as { deny?: string }).deny)).toContain('Groundwork policy')
+  })
+})
+
 describe('agent log: the Doctor row', () => {
   const base: DoctorFacts = {
     isWindows: true, version: '2.1.303', isFullscreen: true,

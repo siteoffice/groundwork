@@ -64,6 +64,7 @@ Desktop, mobile and VS Code).
 |---|---|---|
 | `fleet` | `false` | `/config` row "Fleet", or `pluginConfigs` in `settings.json` |
 | `gitLane` | `false` | `/config` row "Git lane", or `pluginConfigs` in `settings.json` |
+| `policyOffFolders` | `""` | `/config` row "Policy off in these folders", or `pluginConfigs` in `settings.json`; folder paths separated by semicolons |
 | `mode` | `read-only` | `.groundwork\agent-policy.json` in your project |
 
 ```json
