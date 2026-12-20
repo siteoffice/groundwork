@@ -19,6 +19,8 @@ export type DoctorFacts = {
   burnmon: { exists: boolean; ageSeconds: number | null }
   /** The last failed write of the agent log (time and reason), or none. */
   agentLog?: { at: string; reason: string } | null
+  /** The full tool names the policy lets send (send.allowTools); empty or missing when none. */
+  sendAllowTools?: string[]
 }
 
 /** What the Fleet keeps of a fresh BurnMon snapshot: the counts, and the group of each session item by session id. */

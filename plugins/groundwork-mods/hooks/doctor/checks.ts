@@ -220,6 +220,17 @@ export function buildReport(f: DoctorFacts): Probe[] {
       note: 'Failed at ' + f.agentLog.at + '.',
     })
   }
+  // Not a fault: it shows what a person opened, so nothing that can send is open unseen.
+  if (f.sendAllowTools?.length) {
+    out.push({
+      id: 'sendallow',
+      title: 'Tools allowed to send: ' + f.sendAllowTools.join(', '),
+      level: 'optional',
+      ok: true,
+      why: 'These exact tools skip the send block in agent-policy.json (send.allowTools).',
+      note: 'Every other tool that sends stays blocked. Remove a name from the list to close it.',
+    })
+  }
   return out
 }
 

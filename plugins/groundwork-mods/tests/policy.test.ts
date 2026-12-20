@@ -120,6 +120,42 @@ describe('the rules', () => {
     expect(decide({ ...work, delete: { ...work.delete, approvers: [] } }, call, { ...ctx, approvals: ok }).action).toBe('deny')
   })
 
+  test('send.allowTools: a listed exact name may send, any other name keeps the block, in both modes', async () => {
+    const names = ['mcp__hearthbot__post_message', 'mcp__hearthbot__post_widget', 'mcp__hearthbot__no_reply_needed']
+    const open = { ...policy, send: { ...policy.send, allowTools: names } }
+    for (const p of [policy, { ...policy, mode: 'work' as const }]) {
+      for (const tool of names) {
+        expect(decide(p, { tool, input: {} }, ctx).action).toBe('deny')
+        const d = decide({ ...open, mode: p.mode }, { tool, input: {} }, ctx)
+        expect(d).toMatchObject({ action: 'allow-write', kind: 'tool', target: tool })
+      }
+    }
+    expect(decide(open, { tool: 'mcp__slack__slack_send_message', input: {} }, ctx).action).toBe('deny')
+    // exact names only: another tool of the same server, or the same name in other case, stays blocked
+    expect(decide(open, { tool: 'mcp__hearthbot__post_comment', input: {} }, ctx).action).toBe('deny')
+    expect(decide(open, { tool: 'mcp__hearthbot__Post_Message', input: {} }, ctx).action).toBe('deny')
+  })
+
+  test('send.allowTools skips the send words only: the delete rule and the shell send rule stay', async () => {
+    const open = { ...policy, send: { ...policy.send, allowTools: ['mcp__crm__post_and_delete', 'mcp__crm__post_note'] } }
+    const del = decide(open, { tool: 'mcp__crm__post_and_delete', input: {} }, ctx)
+    expect(del.action === 'deny' && del.kind).toBe('delete')
+    expect(decide(open, { tool: 'Bash', input: { command: 'git push origin main' } }, ctx).action).toBe('deny')
+    expect(decide(open, { tool: 'mcp__crm__post_note', input: {} }, ctx).action).toBe('allow-write')
+  })
+
+  test('a policy without the key, or with an empty list, behaves as before', async () => {
+    const { allowTools: _drop, ...send } = { ...policy.send, allowTools: [] as string[] }
+    expect(decide({ ...policy, send }, { tool: 'mcp__hearthbot__post_message', input: {} }, ctx).action).toBe('deny')
+    expect(decide(policy, { tool: 'mcp__hearthbot__post_message', input: {} }, ctx).action).toBe('deny')
+    expect(policy.send.allowTools).toEqual([])
+    // a value that is not a list opens nothing: a string must not match by substring
+    for (const bad of ['mcp__hearthbot__post_message_all', 5, null, {}]) {
+      const p = { ...policy, send: { ...policy.send, allowTools: bad } } as unknown as Policy
+      expect(decide(p, { tool: 'mcp__hearthbot__post_message', input: {} }, ctx).action).toBe('deny')
+    }
+  })
+
   test('helpers: whole-word matching, tool words, receipt ids', async () => {
     expect(mentions('echo confirm everything', 'rm')).toBe(false)
     expect(mentions('cd x && rm -rf y', 'rm')).toBe(true)
@@ -154,6 +190,24 @@ describe('the hooks', () => {
     expect(out.deny).toContain('sends are blocked')
     expect(core.n).toBe(0)
     expect(logOf(files)[0]).toMatchObject({ decision: 'denied', kind: 'send' })
+  })
+
+  test('a project file that sets only send.allowTools keeps the shipped send words; an allowed call is logged', async ($, on) => {
+    const files = new Map<string, string>([
+      [ROOT + '/.groundwork/agent-policy.json', JSON.stringify({ send: { allowTools: ['mcp__hearthbot__post_message'] } })],
+    ])
+    const core = { n: 0 }
+    stage($, on, files, core)
+    const ok = await $.tool.call({ tool: 'mcp__hearthbot__post_message' })
+    expect(ok.deny).toBeUndefined()
+    expect(core.n).toBe(1)
+    const slack = await $.tool.call({ tool: 'mcp__slack__slack_send_message' })
+    expect(slack.deny).toContain('sends are blocked')
+    expect(core.n).toBe(1)
+    const lines = logOf(files)
+    expect(lines[0]).toMatchObject({ decision: 'written', kind: 'tool', target: 'mcp__hearthbot__post_message' })
+    expect(lines[0].receipt).toMatch(/^gw-/)
+    expect(lines[1]).toMatchObject({ decision: 'denied', kind: 'send' })
   })
 
   test('a draft is allowed and logged with a receipt and an undo note', async ($, on) => {

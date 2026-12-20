@@ -218,4 +218,15 @@ describe('agent log: the Doctor row', () => {
     expect(buildReport(base).some(p => p.id === 'agentlog')).toBe(false)
     expect(buildReport({ ...base, agentLog: null }).some(p => p.id === 'agentlog')).toBe(false)
   })
+
+  test('the tools opened to send are named in one optional row; none gives no row', async () => {
+    const names = ['mcp__hearthbot__post_message', 'mcp__hearthbot__post_widget']
+    const rows = buildReport({ ...base, sendAllowTools: names }).filter(p => p.id === 'sendallow')
+    expect(rows.length).toBe(1)
+    expect(rows[0].title).toBe('Tools allowed to send: ' + names.join(', '))
+    expect(rows[0].level).toBe('optional')
+    expect(rows[0].ok).toBe(true)
+    expect(buildReport({ ...base, sendAllowTools: [] }).some(p => p.id === 'sendallow')).toBe(false)
+    expect(buildReport(base).some(p => p.id === 'sendallow')).toBe(false)
+  })
 })

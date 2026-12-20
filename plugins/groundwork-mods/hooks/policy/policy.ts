@@ -6,7 +6,8 @@ export type Policy = {
   mode: 'read-only' | 'work'
   draftFolders: string[]
   neverWrite: string[]
-  send: { commands: string[]; toolWords: string[] }
+  // allowTools: full names of MCP tools that may send. A project file without the key counts as empty.
+  send: { commands: string[]; toolWords: string[]; allowTools?: string[] }
   draftWords: string[]
   delete: { commands: string[]; toolWords: string[]; approvers: string[]; approvalFile: string }
   readOnlyCommands: string[]
@@ -149,12 +150,15 @@ export function decide(policy: Policy, call: Call, ctx: { root: string; approval
   if (tool.startsWith('mcp__')) {
     const ws = words(tool)
     if (has(ws, policy.draftWords)) return { action: 'allow-write', kind: 'tool', target: tool, backup: false, why: 'a draft tool' }
-    if (has(ws, policy.send.toolWords)) return { action: 'deny', kind: 'send', why: tool + ' sends; sends are blocked. Make a draft instead' }
+    // A person named this exact tool in send.allowTools: it skips the send-word check only.
+    const listed = Array.isArray(policy.send.allowTools) && policy.send.allowTools.includes(tool)
+    if (!listed && has(ws, policy.send.toolWords)) return { action: 'deny', kind: 'send', why: tool + ' sends; sends are blocked. Make a draft instead' }
     if (has(ws, policy.delete.toolWords)) {
       const why = approved(policy, ctx.approvals, [tool], ctx.root, ctx.nowIso)
       if (why) return { action: 'deny', kind: 'delete', why: 'a delete needs a named person. ' + why }
       return { action: 'allow-write', kind: 'tool', target: tool, backup: false, why: 'an approved delete' }
     }
+    if (listed) return { action: 'allow-write', kind: 'tool', target: tool, backup: false, why: 'listed in send.allowTools' }
     if (has(ws, policy.readWords)) return { action: 'allow', why: 'a read tool' }
     if (readOnly) return { action: 'deny', kind: 'read-only', why: tool + ' may change something; read-only by default' }
     return { action: 'allow-write', kind: 'tool', target: tool, backup: false, why: 'work mode' }

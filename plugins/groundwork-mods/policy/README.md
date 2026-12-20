@@ -12,6 +12,13 @@ The rules an agent follows in a folder that uses Groundwork. They sit in one pla
    draft is a file a person reads and sends. The same goes for an MCP tool whose name says draft.
 3. **Sends are blocked.** `git push`, a pull request, an email or chat message, a post, a publish.
    The agent writes the draft; you send it.
+   A tool name can hold a send word and still go only to your own conversation. To open one
+   tool, add its full name to `send.allowTools` in `.groundwork\agent-policy.json`, for example
+   `{ "send": { "allowTools": ["mcp__myserver__post_message"] } }`. The list is empty by default,
+   takes exact names only (no wildcard, no whole server), and applies in both modes. It skips the
+   send-word check only: the delete rule, the protected folder and the shell send rule stay.
+   Each call of a listed tool gets a log line, and the Setup Doctor names the list. Only you write
+   this file, because the agent cannot write into `.groundwork\`.
 4. **No delete without a named person.** A delete runs only when a person named in `approvers`
    has recorded approval for that exact target, and the approval has not expired.
 5. **Every write is logged.** One line per write in `.groundwork\agent-log.ndjson`: when, what,

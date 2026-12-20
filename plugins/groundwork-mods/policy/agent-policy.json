@@ -13,7 +13,8 @@
     "toolWords": [
       "send", "post", "publish", "reply", "tweet", "email", "mail", "schedule",
       "forward", "submit", "broadcast", "notify", "invite"
-    ]
+    ],
+    "allowTools": []
   },
   "draftWords": ["draft"],
   "delete": {

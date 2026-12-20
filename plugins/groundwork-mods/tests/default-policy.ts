@@ -42,7 +42,8 @@ export const shipped = {
       "broadcast",
       "notify",
       "invite"
-    ]
+    ],
+    "allowTools": []
   },
   "draftWords": [
     "draft"

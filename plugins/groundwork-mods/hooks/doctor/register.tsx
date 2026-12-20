@@ -12,7 +12,7 @@ import { buildReport, summary } from './checks'
 import { engineFor, engineIO } from '../engine'
 import type { IgnoredReason } from '../engine'
 import { readBurnmon } from '../burnmon'
-import { agentLogFailure } from '../policy/register'
+import { agentLogFailure, loadPolicy, projectRoot } from '../policy/register'
 import type { DoctorFacts } from '../types'
 
 const PANE = 'groundwork-doctor'
@@ -87,6 +87,7 @@ async function gather($: EngineInterface): Promise<DoctorFacts> {
   const needsBell = !(term.includes('iterm') || term.includes('ghostty') || term.includes('kitty') || (await $.env.get('KITTY_WINDOW_ID')))
   const v = await $.session.version().catch(() => ({ version: '' }))
   const fullscreen = await read($, isFullscreen)
+  const sendAllowTools = await loadPolicy($, await projectRoot($, cwd)).then(p => (Array.isArray(p.send.allowTools) ? p.send.allowTools.filter(n => typeof n === 'string') : []),() => [] as string[])
   return {
     isWindows,
     isMac,
@@ -104,6 +105,7 @@ async function gather($: EngineInterface): Promise<DoctorFacts> {
     statusLine: !!settings.statusLine,
     burnmon: await readBurnmon($, home),
     agentLog: agentLogFailure(),
+    sendAllowTools,
   }
 }
 

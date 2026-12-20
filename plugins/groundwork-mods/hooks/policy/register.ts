@@ -19,7 +19,7 @@ async function readJson<T>($: EngineInterface, path: string, fallback: T): Promi
   }
 }
 
-async function loadPolicy($: EngineInterface, root: string): Promise<Policy> {
+export async function loadPolicy($: EngineInterface, root: string): Promise<Policy> {
   const shipped = await readJson<Policy | null>($, $.plugin.root + '/policy/agent-policy.json', null)
   if (!shipped) throw new Error('the policy file is missing from the plugin')
   const own = await readJson<Partial<Policy>>($, root + '/' + PROJECT_POLICY, {})
@@ -76,30 +76,33 @@ async function append($: EngineInterface, path: string, entry: Record<string, un
   }
 }
 
-export const registerPolicy: Register = on => {
-  on('tool.call', async ($, e, next) => {
-    const cwd = await $.session.cwd()
-    // The project root is the nearest folder, from the working directory up, that holds a
-    // .groundwork/agent-policy.json: a folder with only a log in it must not shadow the project.
-    // With no policy file anywhere, the nearest .groundwork folder, else the working directory.
-    let root = cwd.replace(/\\/g, '/')
-    const dirs = parents(cwd)
-    let found = ''
+// The project root is the nearest folder, from the working directory up, that holds a
+// .groundwork/agent-policy.json: a folder with only a log in it must not shadow the project.
+// With no policy file anywhere, the nearest .groundwork folder, else the working directory.
+export async function projectRoot($: EngineInterface, cwd: string): Promise<string> {
+  const dirs = parents(cwd)
+  let found = ''
+  for (const dir of dirs) {
+    if (await $.fs.exists(dir + '/' + PROJECT_POLICY)) {
+      found = dir
+      break
+    }
+  }
+  if (!found) {
     for (const dir of dirs) {
-      if (await $.fs.exists(dir + '/' + PROJECT_POLICY)) {
+      if (await $.fs.exists(dir + '/.groundwork')) {
         found = dir
         break
       }
     }
-    if (!found) {
-      for (const dir of dirs) {
-        if (await $.fs.exists(dir + '/.groundwork')) {
-          found = dir
-          break
-        }
-      }
-    }
-    if (found) root = found
+  }
+  return found || cwd.replace(/\\/g, '/')
+}
+
+export const registerPolicy: Register = on => {
+  on('tool.call', async ($, e, next) => {
+    const cwd = await $.session.cwd()
+    const root = await projectRoot($, cwd)
     const policy = await loadPolicy($, root)
     const nowIso = new Date(await $.clock.now()).toISOString()
     const input = e as unknown as Record<string, unknown>

@@ -3,6 +3,10 @@
 All notable changes. The version is one clock for the whole repository: `groundwork`,
 `groundwork-mods` and the marketplace move together.
 
+## 0.8.0
+
+- **A person can name the exact tools that may send.** The agent policy blocks an MCP tool whose name holds a send word such as "post" or "reply", even when it only posts to your own conversation, as a Claude project thread does. A new list `send.allowTools` in `agent-policy.json` holds full tool names that skip the send-word check. It is empty by default, takes exact names only, applies in both modes, and leaves the delete rule, the protected folder and the shell send rule as they are. A listed call is still logged, and the Setup Doctor names the list. See `plugins\groundwork-mods\policy\README.md`, rule 3.
+
 ## 0.7.2
 
 - **The cleanup skill checks pinned strings before it compacts an instruction file.** Tests and CI can assert on the exact text of AGENTS.md, CLAUDE.md or STATUS.md. Pass 3 of `siteoffice-cleanup` now finds those tests first, lists the asserted strings, keeps them verbatim, and gives you a snippet that runs those tests before the commit. No engine change.
