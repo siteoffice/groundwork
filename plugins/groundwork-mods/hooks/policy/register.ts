@@ -99,9 +99,24 @@ export async function projectRoot($: EngineInterface, cwd: string): Promise<stri
   return found || cwd.replace(/\\/g, '/')
 }
 
-export const registerPolicy: Register = on => {
+// The folders where a person switched the pack off, from the plugin setting policyOffFolders:
+// paths separated by semicolons. A session whose working directory is one of them, or below one,
+// gets no check, no log and no undo copy. Matched on the text only, so nothing is read or written.
+export function offFolders(setting: unknown): string[] {
+  const raw = Array.isArray(setting) ? setting.map(String) : String(setting ?? '').split(';')
+  return raw.map(p => p.trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()).filter(Boolean)
+}
+
+export function isOff(cwd: string, folders: string[]): boolean {
+  const c = cwd.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+  return folders.some(f => c === f || c.startsWith(f + '/'))
+}
+
+export const registerPolicy: Register = (on, options) => {
+  const off = offFolders(options?.policyOffFolders)
   on('tool.call', async ($, e, next) => {
     const cwd = await $.session.cwd()
+    if (off.length && isOff(cwd, off)) return next(e)
     const root = await projectRoot($, cwd)
     const policy = await loadPolicy($, root)
     const nowIso = new Date(await $.clock.now()).toISOString()

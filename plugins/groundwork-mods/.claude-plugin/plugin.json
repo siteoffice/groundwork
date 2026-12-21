@@ -1,7 +1,7 @@
 {
   "name": "groundwork-mods",
   "displayName": "Groundwork Mods",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Setup Doctor and an agent policy pack: read-only by default, drafts allowed, sends blocked, writes logged. Fleet: a pane (/fleet) showing what waits on you in every session; off by default, switch on in /config or pluginConfigs. Git lane: your change as one lane from changes to merged (/git); off by default, switch on in /config or pluginConfigs.",
   "author": {
     "name": "Wilco de Tree",
@@ -22,6 +22,12 @@
       "title": "Git lane",
       "default": false,
       "description": "Off by default. The Git lane (/git): your change as one lane from changes to merged, the next step as one button with the exact commands shown first, a guard on Claude's risky git, a Test Bench and a PR Desk. No model calls of its own (its Ask Claude buttons send a prompt in your session). Start a new session after switching."
+    },
+    "policyOffFolders": {
+      "type": "string",
+      "title": "Policy off in these folders",
+      "default": "",
+      "description": "Empty by default, so the agent policy pack checks every folder. Folders where the pack is off, separated by semicolons, for example C:\\clients. A session that starts in one of them, or below one, gets no check, no log and no undo copy. Any session that can edit your settings can change this list. Start a new session after changing it."
     }
   }
 }
