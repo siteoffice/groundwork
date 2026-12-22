@@ -187,41 +187,28 @@ def test_the_vendored_price_table_has_not_drifted_from_burnrate():
             assert str(price) in text, (family, price)
 
 
-def _doc_prices(label, text):
-    """(input, output, cache_read, cache_write) for one model, read from
-    BurnRate's pricing doc: the 2026-09-29 update paragraph when it names the
-    model (it supersedes the August table), else the August table row ("<label> at 4/20 (cache write 5.00, cache
-    read 0.20)"). None when the doc has neither."""
-    flat = " ".join(text.split())
-    upd = re.search(r"{}(?: and Sonnet 5\.5)? at (\d+)/(\d+) \(cache write ([\d.]+), "
-                    r"cache read ([\d.]+)\)".format(re.escape(label)), flat)
-    if upd:
-        p_in, p_out, p_write, p_read = (float(x) for x in upd.groups())
-        return (p_in, p_out, p_read, p_write)
-    row = re.search(r"\| {} \| ([\d.]+) \| ([\d.]+) \| ([\d.]+) \| ([\d.]+) \|"
-                    .format(re.escape(label)), flat)
-    if row:
-        p_in, p_out, p_write, p_read = (float(x) for x in row.groups())
-        return (p_in, p_out, p_read, p_write)
-    return None
+def _doc_prices(text):
+    """{(model id, over the prompt limit): (input, output, cache_read, cache_write)}
+    from the per-model-id table in BurnRate's pricing doc."""
+    rows = re.findall(r"^\| `(claude-[\w-]+)`(, prompt (?:up to|over) [\d,]+ tokens)? "
+                      r"\| ([\d.]+) \| ([\d.]+) \| ([\d.]+) \| ([\d.]+) \|", text, re.M)
+    return {(model_id, " over " in limit): tuple(float(x) for x in prices)
+            for model_id, limit, *prices in rows}
 
 
 def test_the_vendored_model_price_table_has_not_drifted_from_burnrate():
-    """Per-model-id drift guard: each MODEL_PRICE row against the doc label it
-    was taken from. Skips when BurnRate is not on this machine."""
+    """Per-model-id drift guard against the doc's table. Skips when BurnRate is
+    not on this machine."""
     doc = pathlib.Path(r"C:\work\50_projects\burnrate\05_docs\pricing_and_cost_basis.md")
     if not doc.exists():
         pytest.skip("C:\\work\\50_projects\\burnrate is not present on this machine")
-    text = doc.read_text(encoding="utf-8")
-    labels = {"claude-opus-5": "Opus 5", "claude-opus-5-5": "Opus 5.5",
-              "claude-sonnet-5": "Sonnet 5", "claude-sonnet-5-5": "Sonnet 5"}
-    # BurnRate prices Fable only as a family, so claude-fable-5-1 rests on BurnMon alone
-    assert set(labels) == set(fc.MODEL_PRICE) - {"claude-fable-5-1"}
-    for model_id, label in labels.items():
-        assert _doc_prices(label, text) == pytest.approx(fc.MODEL_PRICE[model_id]), model_id
-    # the one sourced id that differs from its family: Opus 5 is 5/25, not 4/20
-    assert fc.MODEL_PRICE["claude-opus-5"][:2] == (5, 25)
-    assert fc.MODEL_PRICE["claude-opus-5"] != fc.CATEGORY_PRICE["opus"]
+    expected = {(model_id, False): prices for model_id, prices in fc.MODEL_PRICE.items()}
+    expected.update({(model_id, True): price
+                     for model_id, (_, price) in fc.LONG_PROMPT_PRICE.items()})
+    actual = _doc_prices(doc.read_text(encoding="utf-8"))
+    assert set(actual) == set(expected)
+    for key, prices in expected.items():
+        assert actual[key] == pytest.approx(prices), key
 
 
 def test_every_model_price_agrees_with_the_burnmon_book():
@@ -233,6 +220,37 @@ def test_every_model_price_agrees_with_the_burnmon_book():
         pytest.skip("C:\\work\\50_projects\\burnmon is not present on this machine")
     models = json.loads(book.read_text(encoding="utf-8"))["models"]
     for model_id, prices in fc.MODEL_PRICE.items():
-        rate = models[model_id]
+        # the book keys some models by their dated id only
+        rate = models.get(model_id) or next(
+            v for k, v in models.items() if fc.DATED_ID_SUFFIX.sub("", k) == model_id)
         assert (rate["in"], rate["out"], rate["cache_read"],
                 rate["cache_write_5m"]) == pytest.approx(prices), model_id
+        if model_id in fc.LONG_PROMPT_PRICE:
+            over = rate["over_100k"]
+            assert (over["in"], over["out"], over["cache_read"], over["cache_write_5m"]) \
+                == pytest.approx(fc.LONG_PROMPT_PRICE[model_id][1]), model_id
+
+
+def test_a_5_6_model_has_its_own_price():
+    assert fc.turn_cost_usd("claude-opus-5-6", 1_000_000, 0, 0, 1_000_000) == 24.0
+    assert fc.turn_cost_usd("claude-sonnet-5-6", 1_000_000, 0, 0, 1_000_000) == 12.0
+
+
+def test_sonnet_5_5_and_5_6_cache_read_is_0_10():
+    for model in ("claude-sonnet-5-5", "claude-sonnet-5-6"):
+        assert fc.turn_cost_usd(model, 0, 0, 1_000_000, 0) == pytest.approx(0.10)
+
+
+def test_haiku_5_5_at_100000_prompt_tokens_is_the_low_price():
+    cost = fc.turn_cost_usd("claude-haiku-5-5", 20_000, 30_000, 50_000, 1_000)
+    assert cost == pytest.approx((20_000*0.1 + 30_000*0.125 + 50_000*0.01 + 1_000*0.5) / 1e6)
+
+
+def test_haiku_5_5_at_100001_prompt_tokens_is_the_high_price():
+    cost = fc.turn_cost_usd("claude-haiku-5-5-20261201", 20_001, 30_000, 50_000, 1_000)
+    assert cost == pytest.approx((20_001*0.5 + 30_000*0.625 + 50_000*0.05 + 1_000*2.5) / 1e6)
+
+
+def test_an_unknown_model_falls_back_to_its_family():
+    assert fc.model_price("claude-haiku-9") == fc.CATEGORY_PRICE["haiku"]
+    assert fc.model_price("claude-fable-9") == fc.CATEGORY_PRICE["fable-5"]

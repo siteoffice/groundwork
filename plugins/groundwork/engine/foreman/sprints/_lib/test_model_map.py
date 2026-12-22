@@ -58,10 +58,10 @@ class ClassToModelTests(unittest.TestCase):
         self.assertEqual(set(mm.CLASS_TO_MODEL.keys()), set(mm.VALID_CLASSES))
 
     def test_registry_records_the_expected_bare_aliases(self):
-        self.assertEqual(mm.CLASS_TO_MODEL["opus"], "claude-opus-5")
-        self.assertEqual(mm.CLASS_TO_MODEL["sonnet"], "claude-sonnet-5")
-        self.assertEqual(mm.CLASS_TO_MODEL["haiku"], "claude-haiku-4-5")
-        self.assertEqual(mm.CLASS_TO_MODEL["fable"], "claude-fable-5")
+        self.assertEqual(mm.CLASS_TO_MODEL["opus"], "claude-opus-5-6")
+        self.assertEqual(mm.CLASS_TO_MODEL["sonnet"], "claude-sonnet-5-6")
+        self.assertEqual(mm.CLASS_TO_MODEL["haiku"], "claude-haiku-5-5")
+        self.assertEqual(mm.CLASS_TO_MODEL["fable"], "claude-fable-5-2")
 
     def test_every_default_table_class_has_a_registry_entry(self):
         for phase, cls in mm.DEFAULT_TABLE.items():

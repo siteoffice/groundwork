@@ -63,29 +63,31 @@ CATEGORY_PRICE = {
     "haiku":   (1, 5, 0.1, 1.25),
 }
 
-# Per-model-id prices, same tuple order, keyed by the exact lowercase model id as
-# BurnRate's turns.json records it. This is the table BurnRate's cowork_estimator.py
-# says "BurnMon prices per model id" about; BurnMon's own book
-# (burnmon\internal\pricing\books\anthropic_api.json, 2026-09-29) has every id
-# below. Each number except claude-fable-5-1's is taken from BurnRate's
-# docs\pricing_and_cost_basis.md:
-# the Opus 5 row (5/25, cache write 6.25, cache read 0.50), and the 2026-09-29
-# update for Opus 5.5 (4/20, 5.00, 0.20) and Sonnet 5 / 5.5 (2/10, 2.50, 0.20).
-# claude-fable-5-1 is the exception: BurnMon's book is its only per-id source
-# (10/50, cache write 12.5, cache read 0.25). BurnRate's Fable 5 family row has
-# cache read 1.00, which CATEGORY_PRICE keeps. 0.25 is 2.5% of input where every
-# other row is 10%, so that one figure is unconfirmed.
+# Per-model-id prices, same tuple order, keyed by the lowercase model id as
+# BurnRate's turns.json records it. Source: the per-model-id table in BurnRate's
+# 05_docs\pricing_and_cost_basis.md, section 2026-12-22.
 # A model id not listed here is priced at its family price (CATEGORY_PRICE), so a
-# new or unsourced id is never hidden. claude-opus-5 is the one row that differs
-# from its family: the family table under-counts it by 20%.
-# test_foreman_cost.test_the_vendored_model_price_table_has_not_drifted_from_burnrate
-# is the drift guard for this table.
+# new or unsourced id is never hidden. For Sonnet and Haiku the family price is at
+# or above the listed one, the safe side for a budget limit.
 MODEL_PRICE = {
     "claude-opus-5":     (5, 25, 0.5, 6.25),
     "claude-opus-5-5":   (4, 20, 0.2, 5),
+    "claude-opus-5-6":   (4, 20, 0.2, 5),
     "claude-sonnet-5":   (2, 10, 0.2, 2.5),
-    "claude-sonnet-5-5": (2, 10, 0.2, 2.5),
+    "claude-sonnet-5-5": (2, 10, 0.1, 2.5),
+    "claude-sonnet-5-6": (2, 10, 0.1, 2.5),
+    "claude-haiku-4-5":  (1, 5, 0.1, 1.25),
+    "claude-haiku-5-5":  (0.1, 0.5, 0.01, 0.125),
     "claude-fable-5-1":  (10, 50, 0.25, 12.5),
+    "claude-fable-5-2":  (8, 40, 0.2, 10),
+}
+
+# A second, higher price for a model whose price depends on the prompt length:
+# id -> (limit, price above it). The limit counts all input tokens of one
+# request (input, cache read and cache write together); at the limit the
+# MODEL_PRICE row still applies.
+LONG_PROMPT_PRICE = {
+    "claude-haiku-5-5": (100_000, (0.5, 2.5, 0.05, 0.625)),
 }
 
 
@@ -106,24 +108,27 @@ def model_family(model: str) -> str:
 
 
 # A dated snapshot id (claude-opus-5-20260601) is priced as its base id. That is an
-# assumption, not a sourced fact: no file this table is checked against prices a
-# dated id, so a dated snapshot that costs differently would be mispriced here.
+# assumption, not a sourced fact: a dated snapshot that costs differently would be
+# mispriced here.
 DATED_ID_SUFFIX = re.compile(r"-\d{8}$")
 
 
-def model_price(model: str) -> Tuple[float, float, float, float]:
+def model_price(model: str, prompt_tokens: int = 0) -> Tuple[float, float, float, float]:
     """The model id's price when MODEL_PRICE has one (a trailing -YYYYMMDD is
-    dropped first), else the price of its family: a per-id price is used only
-    where a source exists."""
+    dropped first), else the price of its family. prompt_tokens picks the higher
+    price of a model that has one."""
     lowered = (model or "").lower()
-    return (MODEL_PRICE.get(lowered)
-            or MODEL_PRICE.get(DATED_ID_SUFFIX.sub("", lowered))
-            or CATEGORY_PRICE[model_family(model)])
+    model_id = lowered if lowered in MODEL_PRICE else DATED_ID_SUFFIX.sub("", lowered)
+    long_price = LONG_PROMPT_PRICE.get(model_id)
+    if long_price and prompt_tokens > long_price[0]:
+        return long_price[1]
+    return MODEL_PRICE.get(model_id) or CATEGORY_PRICE[model_family(lowered)]
 
 
 def turn_cost_usd(model: str, input_tokens, cache_write_tokens, cache_read_tokens,
                   output_tokens) -> float:
-    price_in, price_out, price_cache_read, price_cache_write = model_price(model)
+    price_in, price_out, price_cache_read, price_cache_write = model_price(
+        model, input_tokens + cache_read_tokens + cache_write_tokens)
     total = (input_tokens * price_in + output_tokens * price_out
              + cache_read_tokens * price_cache_read
              + cache_write_tokens * price_cache_write)
