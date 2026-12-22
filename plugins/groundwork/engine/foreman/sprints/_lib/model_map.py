@@ -38,8 +38,8 @@ DEFAULT_TABLE: Dict[str, str] = {
 }
 
 # Expected concrete id per class, for receipts only (see "Model policy" above).
-# Bare aliases uniformly: only haiku has a dated form (claude-haiku-4-5-20251001)
-# and a mixed registry would be inconsistent by construction. An alias that
+# Bare aliases uniformly: a registry mixing aliases and dated ids would be
+# inconsistent by construction. An alias that
 # silently repoints is exactly the drift the receipts are meant to expose.
 # fable has an entry for coverage even though no DEFAULT_TABLE phase routes to
 # it today. NOT confirmed against a live GET /v1/models: that is controller work.
@@ -47,10 +47,10 @@ DEFAULT_TABLE: Dict[str, str] = {
 # 00_company/2026-08-08_foreman_platform_and_model_staleness_decision.md for
 # why v1 documents the staleness rather than fixing it with a live lookup.
 CLASS_TO_MODEL: Dict[str, str] = {
-    "opus": "claude-opus-5",
-    "sonnet": "claude-sonnet-5",
-    "haiku": "claude-haiku-4-5",
-    "fable": "claude-fable-5",
+    "opus": "claude-opus-5-6",
+    "sonnet": "claude-sonnet-5-6",
+    "haiku": "claude-haiku-5-5",
+    "fable": "claude-fable-5-2",
 }
 
 

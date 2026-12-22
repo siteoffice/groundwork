@@ -43,7 +43,7 @@ def test_flow_transition_imports_with_only_flows_lib_on_syspath(tmp_path):
 def test_flow_state_imports_with_only_flows_lib_on_syspath(tmp_path):
     proc = _run_isolated("flow_state", "m.mm.CLASS_TO_MODEL['opus']", tmp_path)
     assert proc.returncode == 0, proc.stderr
-    assert proc.stdout.strip() == "claude-opus-5"
+    assert proc.stdout.strip() == "claude-opus-5-6"
 
 
 def test_foreman_status_imports_with_only_flows_lib_on_syspath(tmp_path):
