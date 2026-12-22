@@ -187,8 +187,8 @@ def _drive(copy: Path, tour_dir: Path) -> dict:
     def gw(*args) -> str:
         return run_gw(copy, *args)
 
-    def gate(key, nn, name, answer, before=None):
-        opener = ("advance", REF)
+    def gate(key, nn, name, answer, before=None, spec=None):
+        opener = ("advance", REF) + (("--spec", spec) if spec else ())
         out = gw(*opener)
         _snapshot_flow(copy, tour_dir, nn, name)
         if before:
@@ -203,11 +203,11 @@ def _drive(copy: Path, tour_dir: Path) -> dict:
     gw("advance", REF)
     gw("advance", REF)
     gw("advance", REF, "--steps", "build the stock check")
-    gate("spec", "02", "flow-spec", ("gate", REF, "approve"), before=board)
+    spec = "flows/{}/spec-1.md".format(REF)
+    (copy / spec).write_text("A stock check before an order is confirmed.\n", encoding="utf-8")
+    gate("spec", "02", "flow-spec", ("gate", REF, "approve"), before=board, spec=spec)
 
-    spec = copy / "spec.md"
-    spec.write_text("A stock check before an order is confirmed.\n", encoding="utf-8")
-    gw("advance", REF, "--spec", spec.as_posix())
+    gw("advance", REF)
     gate("accept", "03", "flow-accept", ("gate", REF, "ship", "looks right"))
 
     opener = ("advance", REF)

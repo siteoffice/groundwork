@@ -69,7 +69,7 @@ py -3 .\plugins\groundwork\board\render_board.py flows <your folder>\flows
 
 <!-- tour:spec -->
 ```text
-> gw advance molenwerk/add-a-stock-check
+> gw advance molenwerk/add-a-stock-check --spec flows/molenwerk/add-a-stock-check/spec-1.md
 stage=execute status=awaiting-owner step=1/1 phase=grill | GATE spec open, token FLOW-MOLENWERK-add-a-stock-check-spec-S0-<stamp>, verdicts: approve, reject, park
 > gw gate molenwerk/add-a-stock-check approve
 stage=execute status=decided step=1/1 phase=grill | GATE spec decided: approve. Run advance to apply it
@@ -125,7 +125,7 @@ receipt data: <copy>/flows/molenwerk/add-a-stock-check/receipts/step-01.json
 > gw advance molenwerk/add-a-stock-check
 stage=execute status=running step=1/1 phase=learn
 > gw advance molenwerk/add-a-stock-check
-stage=closed status=closed step=2/1 phase=learn
+stage=closed status=closed step=1/1 phase=learn
 ```
 <!-- /tour:learn -->
 
