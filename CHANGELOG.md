@@ -3,6 +3,10 @@
 All notable changes. The version is one clock for the whole repository: `groundwork`,
 `groundwork-mods` and the marketplace move together.
 
+## 0.9.1
+
+- **The engine names the 5.6 generation and prices it per model.** The expected model per class is now `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-haiku-5-5` and `claude-fable-5-2`. The budget fence has prices for these, uses the higher Haiku 5.5 price for a prompt over 100,000 tokens, and prices a Sonnet 5.5 cache read at 0.10 instead of 0.20.
+
 ## 0.9.0
 
 - **The agent policy can be switched off for named folders.** Before, the policy pack ran in every folder: a session in a folder with no policy file was read-only, and its first denied call made a `.groundwork` folder there (measured 2026-12-20 in an empty folder: the write was denied and `.groundwork\agent-log.ndjson` appeared). A new plugin setting `policyOffFolders` takes folder paths separated by semicolons. A session that starts in one of them, or below one, gets no check, no log and no undo copy, and nothing is written into that folder. The match is on the session's working folder only; a session that starts elsewhere is checked as before, also when it writes into a listed folder. Empty by default, so nothing changes until you fill it in. Any session that can edit your settings can change this list, so keep it short. See `plugins\groundwork-mods\policy\README.md`.
