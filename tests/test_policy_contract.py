@@ -451,8 +451,58 @@ def attack_cases():
     return rows
 
 
+def review_cases():
+    """What the blind review of 0.9.2 found: each denied form with the nearest allowed one."""
+    bash_own = "python3 '%s' --root '/w/p' " % GW
+    ps_own = "py -3 '%s' --root '/w/p' " % GW
+    more = {"readOnlyCommands": shipped()["readOnlyCommands"] + ["mytool"]}
+    rows = [
+        # 1: an unquoted wildcard can expand to a file named like a flag
+        ro("rg x *", "deny"), ps("rg x *", "deny"), ro("rg x . -g '*.py'", "allow"), ps("rg x . -g '*.py'", "allow"),
+        ro("git diff *", "deny"), ps("git diff *", "deny"), ro("git diff -- '*.py'", "allow"),
+        ro("git log -p src/?", "deny"), ro("cd src && git diff *", "deny"),
+        ro("rg x \\*", "allow"), ps("rg x \\*", "deny"),
+        ro("test -v *", "deny"), ro("test -f 'a*'", "allow"),
+        ro("ls *", "allow"), ro("cat a*", "allow"), ps("Get-ChildItem *.md", "allow"),
+        ro("mytool *", "deny", policy=more), ro("mytool x", "allow", policy=more),
+        # 3: the loop command takes no unquoted wildcard at all
+        ro(bash_own.replace("'/w/p'", "*/*") + "new p idea", "deny"),
+        ps(ps_own.replace("'/w/p'", "*/*") + "new p idea", "deny"),
+        ro(bash_own + "new p id?", "deny"), ps(ps_own + "new p id?", "deny"),
+        ro(bash_own + "new p 'why?'", "allow"), ps(ps_own + "new p 'why?'", "allow"),
+        # 4: PowerShell hands a batch-file shim a word without a space unquoted
+        ps(ps_own + "new a 'x & y'", "allow"), ro(bash_own + "new a 'x&echo>f'", "allow"),
+        ps("echo 'x&echo>f'", "deny"), ps("echo 'x & y'", "allow"),
+        ps("rg 'a|b' .", "deny"), ro("rg 'a|b' .", "allow"),
+        ps("git diff HEAD^", "deny"), ps("git diff HEAD~1", "allow"),
+        # a cmdlet is never a batch file
+        ps("Select-String 'a|b' a.txt", "allow"), ps("Get-Item 'C:\\x\\<holding>'", "allow"),
+        # 8: in Bash a word after the first target may be a path
+        work("rm build/x -d/../src/a", "deny:delete"), work("rm build/x -r", "deny:delete"),
+        work("rm build/x -r", "deny:delete", tool="Monitor"), work("rm -r build/x", "allow-write"),
+        work("Remove-Item build/x -Recurse", "allow-write", tool="PowerShell"),
+    ]
+    for ch in "&|<>^":
+        rows.append(ps(ps_own + "new a 'x%secho'" % ch, "deny"))
+    # 2: nothing a repository needs can be written in read-only mode
+    for path in ("drafts/r/.git/config", "drafts/r/.GIT/config", "drafts/r/.git./config", "drafts/r/.git /config",
+                 "drafts/r/.git::$INDEX_ALLOCATION/config", "drafts/r/GIT~1/config", "drafts/r/.git",
+                 "drafts/r/HEAD", "drafts/r/head.", "drafts/r/HEAD::$DATA", "flows/a/b/.git/x.md",
+                 "handovers/.git/x.md"):
+        rows.append(write("read-only", path, "deny:read-only"))
+    for path in ("drafts/r/config", "drafts/r/.gitignore", "drafts/r/HEAD.md", "drafts/r/.github/x.yml"):
+        rows.append(write("read-only", path, "allow-write"))
+    rows.append(write("work", "drafts/r/HEAD", "allow-write"))
+    # 7: "and" between a send word and the rest of a draft name makes it a send
+    for name in ("draft_and_send", "send_and_draft", "draftAndSend", "draft_message_and_send", "draft_and_reply"):
+        rows += [call(mode, "mcp__gmail__" + name, "deny:send") for mode in ("read-only", "work")]
+    rows += [call("read-only", "mcp__gmail__create_draft", "allow-write"),
+             call("read-only", "mcp__gmail__draft_search_and_replace", "allow-write")]
+    return rows
+
+
 def table():
-    return new_cases() + today_cases() + finding_cases() + attack_cases()
+    return new_cases() + today_cases() + finding_cases() + attack_cases() + review_cases()
 
 
 def run_table(cases, module=POLICY_TS):
@@ -666,18 +716,23 @@ def _find_bash():
 
 
 ALPHABET = ['"', "'", "\\", " ", " ", " ; ", ";", "|", " && ", "touch PWN", " touch PWN ", "touch PWN", "a",
-            "echo ", "ls ", " 2>&1", " 2>/dev/null", " 2>PWN", " >&PWN", "''", '""', "=", "*", "?"]
+            "echo ", "ls ", " 2>&1", " 2>/dev/null", " 2>PWN", " >&PWN", "''", '""', "=", "*", "?", " *"]
+# A command with flags that write or run needs no PWN in its text: a file name must supply the flag.
+FLAGGED = ("rg x ", "git diff ")
+# A file name per box: what an unquoted wildcard would hand to rg or to git.
+BOXES = {"rg x ": "--pre=sh", "git diff ": "--output=PWN"}
+WILDCARD_RULE = "(s.glob && !GLOB_SAFE.includes(head))"
 
 
-def allowed_random_commands(module, count=300):
+def allowed_random_commands(module, starts=(), count=300):
     rnd = random.Random(99)
     seen = []
     known = set()
     for _ in range(20):
         batch = []
         while len(batch) < 5000:
-            s = rnd.choice(["echo ", "ls ", "cat a "]) + "".join(rnd.choice(ALPHABET) for _ in range(rnd.randint(1, 9)))
-            if "PWN" in s and s not in known:
+            s = rnd.choice(["echo ", "ls ", "cat a ", *starts]) + "".join(rnd.choice(ALPHABET) for _ in range(rnd.randint(1, 9)))
+            if ("PWN" in s or (s.startswith(FLAGGED) and "*" in s)) and s not in known:
                 known.add(s)
                 batch.append(s)
         seen += node_json("(m, a) => a.lines.filter(l => m.readOnlyLine(l, a.policy))", module,
@@ -688,21 +743,32 @@ def allowed_random_commands(module, count=300):
     return seen[:count]
 
 
-def writers(bash, commands, folder):
-    """Run each command in an empty folder; the numbers of those that wrote something."""
+def writers(bash, commands, folder, flag_file=None):
+    """Run each command in a folder with a file, a script and perhaps a file named like a flag;
+    the numbers of those that wrote something."""
     box = folder / "box"
     box.mkdir(parents=True)
     (box / "a").write_bytes(b"a\n")
+    (box / "s").write_bytes(b"touch PWN\n")
+    if flag_file:
+        (box / flag_file).write_bytes(b"")
+    empty = folder / "gitconfig"
+    empty.write_bytes(b"")
+    env = dict(os.environ, PATH=str(Path(bash).parent) + os.pathsep + os.environ.get("PATH", ""),
+               GIT_CONFIG_GLOBAL=str(empty), GIT_CONFIG_NOSYSTEM="1")
+    env.pop("RIPGREP_CONFIG_PATH", None)
+    if shutil.which("git"):
+        subprocess.run(["git", "init", "-q"], cwd=box, env=env, check=True, capture_output=True, timeout=60)
+    known = "|".join(["a", "s", ".git"] + (["'%s'" % flag_file] if flag_file else []))
     lines = ["command -v touch >/dev/null || exit 3", "shopt -s dotglob nullglob"]
     for i, c in enumerate(commands):
         quoted = "'" + c.replace("'", "'\\''") + "'"
         lines.append("bash -c %s </dev/null >/dev/null 2>&1" % quoted)
-        lines.append('for x in *; do [ "$x" = a ] || { echo %d; rm -f -- "$x"; }; done' % i)
+        lines.append('for x in *; do case "$x" in %s) ;; *) echo %d; rm -f -- "$x";; esac; done' % (known, i))
         lines.append('[ "$(cat a)" = a ] || { echo %d; echo a > a; }' % i)
     lines.append("echo done")
     harness = folder / "harness.sh"
     harness.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
-    env = dict(os.environ, PATH=str(Path(bash).parent) + os.pathsep + os.environ.get("PATH", ""))
     r = subprocess.run([bash, harness.as_posix()], cwd=box, env=env, capture_output=True, text=True, timeout=600)
     out = r.stdout.split()
     assert r.returncode == 0 and out[-1:] == ["done"], (r.returncode, r.stdout[-2000:], r.stderr[-2000:])
@@ -713,16 +779,28 @@ def test_random_commands_write_nothing(tmp_path):
     bash = _find_bash()
     if bash is None:
         pytest.skip("bash is not installed")
-    commands = allowed_random_commands(POLICY_TS)
-    wrote = writers(bash, commands, tmp_path / "real")
-    assert not wrote, [commands[i] for i in wrote]
+    starts = [start for start in FLAGGED if shutil.which(start.split()[0])]
+    commands = allowed_random_commands(POLICY_TS, starts)
+    boxes = [BOXES[start] for start in starts] or [None]
+    for n, flag_file in enumerate(boxes):
+        wrote = writers(bash, commands, tmp_path / ("real%d" % n), flag_file)
+        assert not wrote, (flag_file, [commands[i] for i in wrote])
+
+    source = POLICY_TS.read_text(encoding="utf-8")
+
+    def control(old, new, flag_files, name):
+        assert source.count(old) == 1
+        broken = tmp_path / (name + ".ts")
+        broken.write_text(source.replace(old, new), encoding="utf-8")
+        seen = allowed_random_commands(broken, starts)
+        for n, flag_file in enumerate(flag_files):
+            assert writers(bash, seen, tmp_path / ("%s%d" % (name, n)), flag_file), (name, flag_file)
 
     # Control: with > among the plain characters the same run must see a file appear.
-    source = POLICY_TS.read_text(encoding="utf-8")
-    assert source.count(PLAIN_CLASS) == 1
-    broken = tmp_path / "policy.ts"
-    broken.write_text(source.replace(PLAIN_CLASS, PLAIN_CLASS.replace("=-]/", "=>-]/")), encoding="utf-8")
-    assert writers(bash, allowed_random_commands(broken), tmp_path / "control")
+    control(PLAIN_CLASS, PLAIN_CLASS.replace("=-]/", "=>-]/"), boxes[:1], "redirect")
+    # Control: without the wildcard rule a file name turns into a flag, in every box.
+    if starts:
+        control(WILDCARD_RULE, "false", boxes, "wildcard")
 
 
 PS_PARSE = """

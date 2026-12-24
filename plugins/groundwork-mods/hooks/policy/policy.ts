@@ -72,7 +72,10 @@ export function mentions(line: string, c: string): boolean {
 
 // The shell scanner: one closed grammar, read once from left to right. Anything else is refused.
 // Bash and Monitor drop the backslash of \c; PowerShell keeps it.
-export type Seg = string[]
+// glob: a word holds an unquoted * or ?, which the shell turns into file names after this check.
+// shim: a PowerShell word that a batch-file shim would get unquoted, so cmd.exe would read its
+// & | < > ^ as its own. (A double quote inside a quoted word is refused by the scanner already.)
+export type Seg = string[] & { glob?: boolean; shim?: boolean }
 const PLAIN = /[A-Za-z0-9_.\/:@%+,~^*?=-]/
 const REDIRECTS = { bash: ['2>&1', '2>/dev/null'], powershell: ['2>&1'] }
 
@@ -86,7 +89,12 @@ function scan(cmd: string, tool: string): { segs: Seg[]; pipe: boolean } | null 
   let pipe = false
   let word: string | null = null
   let i = 0
-  const end = () => { if (word !== null) segs[segs.length - 1].push(word); word = null }
+  const end = () => {
+    if (word === null) return
+    const seg = segs[segs.length - 1]
+    if (ps && /[&|<>^]/.test(word) && !word.includes(' ')) seg.shim = true
+    seg.push(word); word = null
+  }
   while (i < c.length) {
     const ch = c[i]
     if (ch === ' ') { end(); i += 1; continue }
@@ -119,6 +127,7 @@ function scan(cmd: string, tool: string): { segs: Seg[]; pipe: boolean } | null 
       if (!/[A-Za-z0-9_.*-]/.test(c[i + 1] ?? '')) return null
       if (!ps) { word = (word ?? '') + c[i + 1]; i += 2; continue }
     } else if (!PLAIN.test(ch)) return null
+    if (ch === '*' || ch === '?') segs[segs.length - 1].glob = true
     word = (word ?? '') + ch; i += 1
   }
   end()
@@ -137,8 +146,22 @@ function blocked(tok: string, p: Policy): boolean {
 // True when the words of the segment begin with the words of the command.
 const starts = (s: Seg, command: string) => command.trim().split(' ').every((w, i) => lower(s[i] ?? '') === w)
 
+// Commands that no file name can turn into a write or a run. Every other command, also one a
+// project adds, takes no unquoted * or ?: a file named --pre=x or --output=x would become a flag,
+// and for test a file name is evaluated.
+const GLOB_SAFE = [
+  'cd', 'set-location', 'pushd', 'popd', 'ls', 'dir', 'cat', 'type', 'pwd', 'echo', 'head', 'tail', 'wc', 'cut',
+  'diff', 'stat', 'du', 'df', 'basename', 'dirname', 'realpath', 'whoami', 'true', 'false', 'grep', 'findstr',
+  'which', 'where', 'get-childitem', 'get-item', 'get-content', 'get-location', 'get-date', 'get-command',
+  'get-filehash', 'resolve-path', 'split-path', 'join-path', 'select-string', 'test-path', 'measure-object',
+  'select-object', 'where-object', 'sort-object', 'format-list', 'format-table',
+]
+
 function readOnlySeg(s: Seg, p: Policy): boolean {
   const head = lower(s[0])
+  // A cmdlet of the list is never a batch file, so no shim can read its words.
+  const cmdlet = head.includes('-') && GLOB_SAFE.includes(head)
+  if ((s.shim && !cmdlet) || (s.glob && !GLOB_SAFE.includes(head))) return false
   // Windows PowerShell 5.1 drops a comma before a word and splits at one after it: ",--output" and
   // "--output," both reach the program as the flag, so each piece is checked.
   const pieces = s.flatMap(t => t.split(','))
@@ -183,6 +206,9 @@ export function deleteRefusal(policy: Policy, cmd: string, approvals: Approval[]
     if (c.includes(' ')) return 'a person runs this git command'
     const rest = s.slice(1)
     if (rest.includes('--')) return 'run the delete without --'
+    // After the first target, a word such as -d/../src can be a path to rm, not a flag.
+    const first = rest.findIndex(t => !t.startsWith('-'))
+    if (tool !== 'PowerShell' && first >= 0 && rest.slice(first).some(t => t.startsWith('-'))) return 'write every flag before the first target'
     // rmdir -p also removes the parent folders, which no approval names.
     if (c === 'rmdir' && rest.some(t => /^(-[pv]*p[pv]*$|--p)/.test(t))) return 'name each folder, without the parents flag'
     if (rest.some(t => t.startsWith('-') && t.includes(':'))) return 'write a flag and its value as two words'
@@ -225,6 +251,13 @@ function isRecord(target: string, policy: Policy, root: string): boolean {
   })
 }
 
+// A .git part or a file named HEAD: with these a repository can be laid out, and git runs the
+// programs its config names (core.fsmonitor). git~1 is the short name Windows keeps for .git.
+function isGitPath(target: string): boolean {
+  const parts = canon(target).split('/')
+  return parts.some(p => p === '.git' || /^git~\d+$/.test(p)) || parts[parts.length - 1] === 'head'
+}
+
 const LOOP_COMMANDS = ['new', 'status', 'advance', 'resume', 'gate', 'close']
 
 export function decide(policy: Policy, call: Call, ctx: { root: string; cwd?: string; approvals: Approval[]; nowIso: string; isOwnScript?: (path: string) => boolean }): Decision {
@@ -238,6 +271,9 @@ export function decide(policy: Policy, call: Call, ctx: { root: string; cwd?: st
     const target = norm(cwd, raw)
     if (isProtected(target, policy, ctx.root)) {
       return { action: 'deny', kind: 'protected', why: raw + ' is part of the policy itself; only a person changes it' }
+    }
+    if (readOnly && isGitPath(target)) {
+      return { action: 'deny', kind: 'read-only', why: 'read-only by default: no write into .git or to a file named HEAD, because git runs what a repository names' }
     }
     if (policy.draftFolders.some(f => inside(target, norm(ctx.root, f)))) {
       return { action: 'allow-write', kind: 'draft', target: raw, backup: true, why: 'a draft' }
@@ -258,7 +294,8 @@ export function decide(policy: Policy, call: Call, ctx: { root: string; cwd?: st
     const own = (s: Seg) => {
       const py = lower(s[0])
       const at = py === 'python' || py === 'python3' ? 1 : py === 'py' && s[1] === '-3' ? 2 : 0
-      if (!at) return false
+      // A * or ? can expand to a second --root; a batch-file shim would run part of a word.
+      if (!at || s.glob || s.shim) return false
       const [script, flag, dir, verb] = s.slice(at, at + 4)
       if (!script || flag !== '--root' || !dir || !LOOP_COMMANDS.includes(verb)) return false
       if (s.filter(t => t.startsWith('--root')).length !== 1 || !ctx.isOwnScript?.(script) || !checkable(dir)) return false
@@ -289,7 +326,9 @@ export function decide(policy: Policy, call: Call, ctx: { root: string; cwd?: st
   if (tool.startsWith('mcp__')) {
     const ws = words(tool)
     // 'send_draft' sends a draft; 'send_message_draft' makes one: the two words side by side decide.
-    const always = ws.some((w, i) => list(policy.send.alwaysWords).includes(w) && [ws[i - 1], ws[i + 1]].some(n => policy.draftWords.includes(n)))
+    // In 'draft_and_send' the word "and" joins a send to the draft, so that is a send too.
+    const always = ws.some((w, i) => (list(policy.send.alwaysWords).includes(w) && [ws[i - 1], ws[i + 1]].some(n => policy.draftWords.includes(n)))
+      || ((list(policy.send.alwaysWords).includes(w) || list(policy.send.toolWords).includes(w)) && (ws[i - 1] === 'and' || ws[i + 1] === 'and')))
     if (has(ws, policy.draftWords) && !always && !has(ws, policy.delete.toolWords)) return { action: 'allow-write', kind: 'tool', target: tool, backup: false, why: 'a draft tool' }
     // A person named this exact tool in send.allowTools: it skips the send-word check only.
     const listed = list(policy.send.allowTools).includes(tool)

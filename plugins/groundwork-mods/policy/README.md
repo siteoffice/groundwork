@@ -7,14 +7,19 @@ The rules an agent follows in a folder that uses Groundwork. They sit in one pla
 ## The rules
 
 1. **Read-only by default.** The agent reads, lists and searches, runs Groundwork's own loop
-   command, and writes drafts and the notes of a flow. Nothing else, until you open more: the
-   mode, an approval to delete, `send.allowTools` or `tools.allow`.
+   command, and writes drafts and the notes of a flow. Other shell commands and file writes are
+   refused until you open more: the mode, an approval to delete, `send.allowTools` or
+   `tools.allow`. This is a check on text and names, not a sandbox; the limits are listed under
+   [What this is not](#what-this-is-not).
 2. **Drafts and notes are allowed.** The agent may write into a drafts folder (`drafts\` by
    default) and may write `.md` files under `flows\` and `handovers\` (the key `records`). A
    `receipts\` folder inside a flow stays closed to it. A draft is a file a person reads and
    sends. The same goes for an MCP tool whose name says draft, unless a word next to it means
-   send (`send.alwaysWords`: `send_draft` is a send, `send_message_draft` is a draft). A delete
-   word wins over a draft word.
+   send (`send.alwaysWords`: `send_draft` is a send, `send_message_draft` is a draft) or "and"
+   joins a send word to it (`draft_and_send` is a send). A delete word wins over a draft word.
+   In read-only mode no file tool writes into `.git` or to a file named `HEAD`, also inside a
+   drafts folder: with those an agent could lay out a repository whose settings make git run a
+   program.
 3. **The usual ways to send are blocked, in both modes.** `git push`, a pull request, an email or
    chat message, a post, a publish. The agent writes the draft; you send it. The policy reads the
    text of a command and the name of a tool, so it does not see a send that a script makes.
@@ -85,6 +90,18 @@ line and a flag that names an output file or a program to run (`--output`, `--pr
 `--upload-pack`, `--ext-diff`, `--textconv` and the rest of `blockedArgs`, also shortened, and
 `rg -z`) turn the line into one that is refused. So does `test` with `[`.
 
+The shell turns an unquoted `*` or `?` into file names after the check, and a file named like a
+flag would then act as one. So `git`, `rg`, `test` and every command you add to
+`readOnlyCommands` take no unquoted `*` or `?`: quote the pattern (`rg TODO . -g '*.py'`). The
+plain reading commands of the shipped list, such as `ls`, `cat`, `grep` and the `Get-` cmdlets,
+still take them. The loop command takes none at all.
+
+In PowerShell a word that holds `&`, `|`, `<`, `>` or `^` needs a space in it too, or the line is
+refused. PowerShell hands such a word without quotes to a program that is started through a batch
+file, and `cmd.exe` then reads those characters as its own. This also refuses `rg 'a|b'` and
+`git diff HEAD^` there; write `HEAD~1`, or use Bash. The cmdlets of the shipped list, such as
+`Select-String`, are not batch files and are not held to this.
+
 A built-in tool runs when it is on `tools.readOnly`. To add one, put its name in `tools.allow`; a
 tool on that list runs in both modes and gets no log line. An MCP tool runs when its name says read
 or draft, or it is in `send.allowTools`.
@@ -136,6 +153,8 @@ both modes.
 - The targets in a command are read from the folder the command runs in.
 - The line holds plain deletes of approved targets and reading commands, nothing else: no single
   pipe, no comma list, no `--`, no folder change, and a flag and its value as two words.
+- In Bash every flag comes before the first target (`rm -r build/x`, not `rm build/x -r`): after
+  a target, a word that starts with `-` can be a path.
 - A git delete (`git clean`, `git branch -d`, `git reset --hard`) is never covered by an approval.
   A person runs it.
 - For an MCP tool that deletes, `target` is the exact tool name.
@@ -159,9 +178,10 @@ command. Keep your own backups and read the log. Known limits:
   shell.
 - An approval of the project folder also covers `.groundwork\` inside it. Paths are compared
   without case, and symlinks and junctions are not followed.
-- A read-only git command can still run a program that the repository's own git settings name.
+- Read-only mode is not airtight. A read-only git command can still run a program that the git
+  settings of your repository or your computer name (`core.fsmonitor`, an external diff, a
+  textconv filter).
 - With no policy file and no `.groundwork\` folder above it, the project is the folder the agent
   works in at that moment, so it moves with `cd`.
-- An unquoted `*` can expand to a file name that looks like a flag.
 - The policy cannot see whether you gave a verdict at a gate. The `one-loop` skill tells the agent
   to ask you.

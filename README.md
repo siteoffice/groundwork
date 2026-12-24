@@ -143,8 +143,9 @@ both in the same pull request. If your team does not want it in the repo, add `f
 What the agent may do there:
 
 - Out of the box it reads, runs the loop, and writes drafts and the notes of a flow (and of
-  handovers). Nothing else, unless you open more yourself (see the
-  [policy](plugins/groundwork-mods/policy/README.md)).
+  handovers). Other shell commands and file writes are refused unless you open more yourself. It
+  is a guardrail, not a lock: the limits are in the
+  [policy](plugins/groundwork-mods/policy/README.md#what-this-is-not).
 - In work mode it may change files, also outside the project folder, and run commands. The policy
   stops the usual ways to push, send and delete. It does not understand every command. Keep your
   own backups.

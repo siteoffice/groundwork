@@ -173,9 +173,11 @@ Open `_board\board.html` in a browser. It is one file and it only reads your fol
 ## Turn on work mode
 
 Out of the box the agent reads, runs the loop, and writes drafts and the notes of a flow (and of
-handovers). Nothing else, unless you open more yourself. That is the agent policy in
-`groundwork-mods`; the rules and the keys (`records`, `tools`, `send.alwaysWords` and the rest) are
-in [the policy README](../plugins/groundwork-mods/policy/README.md).
+handovers). Other shell commands and file writes are refused unless you open more yourself. That
+is the agent policy in `groundwork-mods`; the rules, the keys (`records`, `tools`,
+`send.alwaysWords` and the rest) and the limits are in
+[the policy README](../plugins/groundwork-mods/policy/README.md). It is a guardrail, not a lock: a
+read-only git command still runs what your own git settings name.
 
 To let the agent change code, the file `.groundwork\agent-policy.json` in your project holds:
 
