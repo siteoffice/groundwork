@@ -128,7 +128,6 @@ export const shipped = {
     "get-content",
     "get-location",
     "get-date",
-    "get-command",
     "get-filehash",
     "resolve-path",
     "split-path",

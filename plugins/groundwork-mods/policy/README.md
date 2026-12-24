@@ -19,7 +19,15 @@ The rules an agent follows in a folder that uses Groundwork. They sit in one pla
    joins a send word to it (`draft_and_send` is a send). A delete word wins over a draft word.
    In read-only mode no file tool writes into `.git` or to a file named `HEAD`, also inside a
    drafts folder: with those an agent could lay out a repository whose settings make git run a
-   program.
+   program. In read-only mode it also writes into no `.claude` folder, at any depth, drafts and
+   notes included: Claude Code obeys the skills, hooks and settings in one, and a skill can run
+   commands. (A worktree under `.claude\worktrees\` is not held to this.) Nor does it write below
+   the project folder through a name that holds `~` and a digit, because Windows can read such a
+   short name as another folder.
+   In both modes a file tool path is refused when the policy cannot follow it: a leading `~`, a
+   drive without a slash (`D:notes.md`), a space at either end, and on macOS and Linux a
+   backslash, which is part of a file name there. The loop command's `--root` takes no backslash
+   there either.
 3. **The usual ways to send are blocked, in both modes.** `git push`, a pull request, an email or
    chat message, a post, a publish. The agent writes the draft; you send it. The policy reads the
    text of a command and the name of a tool, so it does not see a send that a script makes.
@@ -42,7 +50,8 @@ The rules an agent follows in a folder that uses Groundwork. They sit in one pla
    `agent-log.<UTC yyyyMMdd-HHmmss>.ndjson` in the same folder, nothing is deleted, and a new log
    starts. If a log line cannot be written, the policy still decides as before and the Setup Doctor
    shows "Agent log: the last write failed".
-6. **The rules are yours.** The agent's file tools can never write into `.groundwork\`. A shell
+6. **The rules are yours.** The agent's file tools can never write into `.groundwork\`, and they
+   write no `agent-policy.json` or `approvals.json` through a path that holds `~` and a digit. A shell
    command that names the folder is refused, unless it only reads or is the loop command. A script
    can still write there. When that happens to `agent-policy.json` or `approvals.json` during a
    command in work mode, the log gets a `policy-changed` line and the session is told. Nothing is
@@ -88,7 +97,10 @@ A command runs when every part of it is a reading command from `readOnlyCommands
 Bash also `2>/dev/null`. A variable, another redirect, a script block, a sub-expression, a second
 line and a flag that names an output file or a program to run (`--output`, `--pre`,
 `--upload-pack`, `--ext-diff`, `--textconv` and the rest of `blockedArgs`, also shortened, and
-`rg -z`) turn the line into one that is refused. So does `test` with `[`.
+`rg -z`) turn the line into one that is refused. So does `test` with `[`. `Get-Command` is
+refused, also when your own `readOnlyCommands` names it: PowerShell imports, and so runs, a module
+file named in its argument. Before you add a command to that list, check that no argument of it
+loads or runs a file.
 
 The shell turns an unquoted `*` or `?` into file names after the check, and a file named like a
 flag would then act as one. So `git`, `rg`, `test` and every command you add to
@@ -181,6 +193,12 @@ command. Keep your own backups and read the log. Known limits:
 - Read-only mode is not airtight. A read-only git command can still run a program that the git
   settings of your repository or your computer name (`core.fsmonitor`, an external diff, a
   textconv filter).
+- Reading commands also obey your other settings. If one of them points at a relative file, such
+  as `RIPGREP_CONFIG_PATH=.ripgreprc`, a draft can become that file and name a program to run.
+- The agent can write a `CLAUDE.md` or `AGENTS.md` into a drafts folder, and Claude Code may load
+  it as instructions when it works there. The policy checks the calls that follow as usual.
+- A reading command can read a network path (`\\host\share`), which contacts that host.
+- A short name with a hash (`GR1A2B~1`) in a shell command is not recognised as `.groundwork`.
 - With no policy file and no `.groundwork\` folder above it, the project is the folder the agent
   works in at that moment, so it moves with `cd`.
 - The policy cannot see whether you gave a verdict at a gate. The `one-loop` skill tells the agent

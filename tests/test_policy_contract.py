@@ -501,8 +501,63 @@ def review_cases():
     return rows
 
 
+def release_cases():
+    """What the last review before release found: each denied form with the nearest allowed one."""
+    win = {"root": "C:/w/p", "cwd": "C:/w/p"}
+    listed = {"readOnlyCommands": shipped()["readOnlyCommands"] + ["get-command"]}
+    rows = [
+        # Get-Command imports a module file that an argument names, also from a project's own list
+        ps("Get-Command ./drafts/evil.psm1\\foo", "deny"),
+        ps("Get-Command -Module ./drafts/evil.psm1", "deny"),
+        ps("Get-Command git", "deny", policy=listed),
+        ps("Get-Item ./drafts/evil.psm1", "allow"),
+        ps("where Name -like x", "allow"),
+    ]
+    # the host opens ~ and a drive without a slash elsewhere, and trims spaces
+    for mode in ("read-only", "work"):
+        for path in ("~/drafts/a.md", "~", "D:drafts/a.md", "C:a.md", " C:/w/p/drafts/a.md", "drafts/a.md "):
+            rows.append(write(mode, path, "deny:read-only", **win))
+        for path in ("drafts/~a.md", "C:/w/p/drafts/a.md", "drafts\\a.md", "C:\\w\\p\\drafts\\a.md"):
+            rows.append(write(mode, path, "allow-write", **win))
+        # on macOS and Linux a backslash is part of a name
+        rows.append(write(mode, "drafts\\a.md", "deny:read-only"))
+        rows.append(write(mode, "drafts/a.md", "allow-write"))
+    rows.append(write("read-only", "drafts\\a.md", "allow-write", root="//host/share/p", cwd="//host/share/p"))
+    own = "python3 '%s' --root " % GW
+    rows += [
+        ro(own + "'/w/p/a\\..\\..' status", "deny"), ps(own.replace("python3", "py -3") + "'/w/p/a\\b' status", "deny"),
+        ro(own + "'/w/p/a' status", "allow"), ro(own + "'C:\\w\\p' status", "allow", **win),
+        work("rm -r 'build/x\\y'", "deny:delete"), work("rm -r 'build/x y'", "allow-write"),
+    ]
+    # a .claude folder: its skills can run commands
+    for path in ("drafts/.claude/skills/x/SKILL.md", "drafts/a/.CLAUDE./settings.json", "drafts/CLAUDE~1/x.md",
+                 "drafts/.claude::$INDEX_ALLOCATION/x.md", "flows/a/b/.claude/skills/x/SKILL.md",
+                 "handovers/.claude/x.md", ".claude/worktrees/t/drafts/.claude/x.md"):
+        rows.append(write("read-only", path, "deny:read-only"))
+    rows += [
+        write("read-only", "drafts/claude/x.md", "allow-write"),
+        write("read-only", "drafts/.claude-notes.md", "allow-write"),
+        write("read-only", "drafts/a.md", "allow-write", root="/w/p/.claude/worktrees/t", cwd="/w/p/.claude/worktrees/t"),
+        write("work", "drafts/.claude/x.md", "allow-write"),
+    ]
+    # short names with a hash
+    for mode in ("read-only", "work"):
+        for path in ("GR1A2B~1/agent-policy.json", "gr1a2b~1/Approvals.JSON", "drafts/GR1A2B~1/AGENT-~1.JSO",
+                     "GR1A2B~1/AP1F3C~1.JSO", "x~2/y/agent-policy.json"):
+            rows.append(write(mode, path, "deny:protected"))
+    rows += [
+        write("read-only", "drafts/GI1A2B~1/config", "deny:read-only"),
+        write("read-only", "drafts/CL1A2B~1/skills/x/SKILL.md", "deny:read-only"),
+        write("read-only", "drafts/notes~old.md", "allow-write"),
+        write("read-only", "drafts/a.md", "allow-write", root="C:/Users/LONGNA~1/p", cwd="C:/Users/LONGNA~1/p"),
+        write("work", "GR1A2B~1/notes.md", "allow-write"),
+        write("work", "drafts/agent-policy.json", "allow-write"),
+    ]
+    return rows
+
+
 def table():
-    return new_cases() + today_cases() + finding_cases() + attack_cases() + review_cases()
+    return new_cases() + today_cases() + finding_cases() + attack_cases() + review_cases() + release_cases()
 
 
 def run_table(cases, module=POLICY_TS):

@@ -34,7 +34,7 @@
     "cd", "set-location", "pushd", "popd", "ls", "dir", "cat", "type", "pwd", "echo", "head",
     "tail", "wc", "cut", "diff", "stat", "du", "df", "basename", "dirname", "realpath",
     "whoami", "true", "false", "test", "grep", "rg", "findstr",
-    "get-childitem", "get-item", "get-content", "get-location", "get-date", "get-command",
+    "get-childitem", "get-item", "get-content", "get-location", "get-date",
     "get-filehash", "resolve-path", "split-path", "join-path", "select-string", "test-path",
     "measure-object", "select-object", "where-object", "sort-object", "format-list",
     "format-table", "which", "where"

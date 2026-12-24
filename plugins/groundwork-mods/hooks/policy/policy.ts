@@ -146,19 +146,23 @@ function blocked(tok: string, p: Policy): boolean {
 // True when the words of the segment begin with the words of the command.
 const starts = (s: Seg, command: string) => command.trim().split(' ').every((w, i) => lower(s[i] ?? '') === w)
 
-// Commands that no file name can turn into a write or a run. Every other command, also one a
-// project adds, takes no unquoted * or ?: a file named --pre=x or --output=x would become a flag,
-// and for test a file name is evaluated.
+// Commands of the shipped list that take an unquoted * or ?: none of them has a flag, as far as we
+// know, that a file name could supply to write or run something. Every other command, also one a
+// project adds, takes none: a file named --pre=x or --output=x would become a flag, and for test a
+// file name is evaluated.
 const GLOB_SAFE = [
   'cd', 'set-location', 'pushd', 'popd', 'ls', 'dir', 'cat', 'type', 'pwd', 'echo', 'head', 'tail', 'wc', 'cut',
   'diff', 'stat', 'du', 'df', 'basename', 'dirname', 'realpath', 'whoami', 'true', 'false', 'grep', 'findstr',
-  'which', 'where', 'get-childitem', 'get-item', 'get-content', 'get-location', 'get-date', 'get-command',
+  'which', 'where', 'get-childitem', 'get-item', 'get-content', 'get-location', 'get-date',
   'get-filehash', 'resolve-path', 'split-path', 'join-path', 'select-string', 'test-path', 'measure-object',
   'select-object', 'where-object', 'sort-object', 'format-list', 'format-table',
 ]
 
 function readOnlySeg(s: Seg, p: Policy): boolean {
   const head = lower(s[0])
+  // Get-Command imports, and so runs, a module file named by an argument (drafts/x.psm1\name).
+  // Refused here too, so a project's own command list cannot bring it back.
+  if (head === 'get-command') return false
   // A cmdlet of the list is never a batch file, so no shim can read its words.
   const cmdlet = head.includes('-') && GLOB_SAFE.includes(head)
   if ((s.shim && !cmdlet) || (s.glob && !GLOB_SAFE.includes(head))) return false
@@ -177,6 +181,10 @@ export function readOnlyLine(cmd: string, p: Policy, tool = 'Bash'): boolean {
   const segs = parse(cmd, tool)
   return !!segs && segs.every(s => readOnlySeg(s, p))
 }
+
+// Under a root that is no drive or network path (macOS, Linux) a backslash is part of a file name,
+// but norm() reads it as a separator, so such a path cannot be judged.
+const oddBackslash = (root: string, path: string) => path.includes('\\') && !/^([a-zA-Z]:|\\\\|\/\/)/.test(root)
 
 // A path the policy can follow: no home folder, no drive-relative or provider form, and no glob
 // that can match ".." (bash lets .? and .* match it).
@@ -216,7 +224,7 @@ export function deleteRefusal(policy: Policy, cmd: string, approvals: Approval[]
     const targets = rest.filter(t => !t.startsWith('-'))
     if (!targets.length) return 'the delete names no target the policy can check'
     for (const t of targets) {
-      if (!checkable(t) || t.includes('%')) return 'the policy cannot check the target ' + t
+      if (!checkable(t) || t.includes('%') || (tool !== 'PowerShell' && oddBackslash(root, t))) return 'the policy cannot check the target ' + t
       const nt = norm(cwd, t)
       if (!approvals.some(a => people.includes(lower(a.person)) && a.until > nowIso && inside(nt, norm(root, a.target)))) return 'no unexpired approval from a named person covers ' + t
     }
@@ -258,6 +266,22 @@ function isGitPath(target: string): boolean {
   return parts.some(p => p === '.git' || /^git~\d+$/.test(p)) || parts[parts.length - 1] === 'head'
 }
 
+// Windows also keeps short names with a hash, such as GR1A2B~1 for .groundwork or AGENT-~1.JSO
+// for agent-policy.json, which no list can name: a policy file reached through one is refused.
+function isShortPolicyPath(target: string): boolean {
+  const parts = canon(target).split('/')
+  const last = parts[parts.length - 1]
+  return parts.some(p => /~\d/.test(p)) && (last === 'agent-policy.json' || last === 'approvals.json' || /~\d+\.jso$/.test(last))
+}
+
+// Claude Code obeys skills, hooks and settings in a .claude folder, also a nested one, and a skill
+// can run commands. claude~1 is the short name. The project's own worktrees live under
+// .claude/worktrees and stay open.
+function isClaudePath(target: string): boolean {
+  const parts = canon(target).split('/')
+  return parts.some((p, i) => (p === '.claude' || /^claude~\d+$/.test(p)) && parts[i + 1] !== 'worktrees')
+}
+
 const LOOP_COMMANDS = ['new', 'status', 'advance', 'resume', 'gate', 'close']
 
 export function decide(policy: Policy, call: Call, ctx: { root: string; cwd?: string; approvals: Approval[]; nowIso: string; isOwnScript?: (path: string) => boolean }): Decision {
@@ -269,11 +293,24 @@ export function decide(policy: Policy, call: Call, ctx: { root: string; cwd?: st
     const raw = String(input.file_path ?? input.notebook_path ?? input.path ?? '')
     if (!raw) return { action: 'deny', kind: 'read-only', why: tool + ' names no file' }
     const target = norm(cwd, raw)
-    if (isProtected(target, policy, ctx.root)) {
-      return { action: 'deny', kind: 'protected', why: raw + ' is part of the policy itself; only a person changes it' }
+    if (isProtected(target, policy, ctx.root) || isShortPolicyPath(target)) {
+      return { action: 'deny', kind: 'protected', why: raw + ' is part of the policy itself, or can be under a short name; only a person changes it' }
+    }
+    // The host trims spaces, opens ~ as the home folder and D:x from the folder of drive D, so the
+    // path compared here would not be the path written.
+    if (raw !== raw.trim() || raw.startsWith('~') || /^[A-Za-z]:(?![\\/])/.test(raw) || oddBackslash(ctx.root, raw)) {
+      return { action: 'deny', kind: 'read-only', why: 'the policy cannot follow the path ' + raw + '. Write the full path or one from the project folder: no leading ~, no drive without a slash, no space at either end, and no backslash on macOS or Linux' }
     }
     if (readOnly && isGitPath(target)) {
       return { action: 'deny', kind: 'read-only', why: 'read-only by default: no write into .git or to a file named HEAD, because git runs what a repository names' }
+    }
+    if (readOnly && isClaudePath(target)) {
+      return { action: 'deny', kind: 'read-only', why: 'read-only by default: no write into a .claude folder, because Claude Code obeys the skills, hooks and settings in it' }
+    }
+    // A short name with a hash can also stand for .git or .claude.
+    const base = norm(ctx.root, '.')
+    if (readOnly && inside(target, base) && /~\d/.test(target.slice(base.length))) {
+      return { action: 'deny', kind: 'read-only', why: 'read-only by default: no write through a name that holds ~ and a digit, because Windows can read it as another folder' }
     }
     if (policy.draftFolders.some(f => inside(target, norm(ctx.root, f)))) {
       return { action: 'allow-write', kind: 'draft', target: raw, backup: true, why: 'a draft' }
@@ -298,7 +335,7 @@ export function decide(policy: Policy, call: Call, ctx: { root: string; cwd?: st
       if (!at || s.glob || s.shim) return false
       const [script, flag, dir, verb] = s.slice(at, at + 4)
       if (!script || flag !== '--root' || !dir || !LOOP_COMMANDS.includes(verb)) return false
-      if (s.filter(t => t.startsWith('--root')).length !== 1 || !ctx.isOwnScript?.(script) || !checkable(dir)) return false
+      if (s.filter(t => t.startsWith('--root')).length !== 1 || !ctx.isOwnScript?.(script) || !checkable(dir) || oddBackslash(ctx.root, dir)) return false
       // PowerShell would pass another folder than the one written here.
       if (tool === 'PowerShell' && /^,|,$/.test(dir)) return false
       const folder = norm(cwd, dir)
