@@ -74,10 +74,15 @@ export function mentions(line: string, c: string): boolean {
 // Bash and Monitor drop the backslash of \c; PowerShell keeps it.
 // glob: a word holds an unquoted * or ?, which the shell turns into file names after this check.
 // shim: a PowerShell word that a batch-file shim would get unquoted, so cmd.exe would read its
-// & | < > ^ as its own. (A double quote inside a quoted word is refused by the scanner already.)
+// & | < > ^ as its own, or a line that cmd.exe would rewrite (expands). (A double quote inside a
+// quoted word is refused by the scanner already.)
 export type Seg = string[] & { glob?: boolean; shim?: boolean }
 const PLAIN = /[A-Za-z0-9_.\/:@%+,~^*?=-]/
 const REDIRECTS = { bash: ['2>&1', '2>/dev/null'], powershell: ['2>&1'] }
+
+// Through a batch file, cmd.exe also replaces %NAME% inside quoted words, the two % in different
+// words too, and a shim with delayed expansion replaces !name:old=new!. Either can write any text.
+const expands = (line: string) => [/%[^%]*%/, /![^!]*:[^!]*!/].some(r => r.test(line))
 
 function scan(cmd: string, tool: string): { segs: Seg[]; pipe: boolean } | null {
   const c = cmd.trim()
@@ -131,6 +136,7 @@ function scan(cmd: string, tool: string): { segs: Seg[]; pipe: boolean } | null 
     word = (word ?? '') + ch; i += 1
   }
   end()
+  if (ps && expands(c)) for (const s of segs) s.shim = true
   return segs[segs.length - 1].length ? { segs, pipe } : null
 }
 
@@ -202,6 +208,7 @@ export function deleteRefusal(policy: Policy, cmd: string, approvals: Approval[]
   const unfit = 'the line holds more than plain deletes, so an approval cannot cover it'
   if (!line) return unfit
   if (line.pipe) return 'run the delete without a pipe'
+  if (tool === 'PowerShell' && expands(cmd)) return unfit
   // To PowerShell a quoted word that starts with - is a path, not a flag.
   if (tool === 'PowerShell' && /\s['"]-/.test(cmd)) return 'write a flag without quotes'
   for (const s of line.segs) {
@@ -233,10 +240,10 @@ export function deleteRefusal(policy: Policy, cmd: string, approvals: Approval[]
 }
 
 // Windows drops trailing dots and spaces of a name, reads name:stream as name, and keeps a short
-// name ground~1 for .groundwork.
+// name ground~1, or after a few clashes a hashed one such as gr1a2b~1, for .groundwork.
 function canonPart(part: string): string {
   const base = part.split(':')[0].replace(/(?<![. ])[. ]+$/, '')
-  return /^ground~\d+$/.test(base) ? '.groundwork' : base
+  return /^(ground|gr[0-9a-f]{4})~\d+$/.test(base) ? '.groundwork' : base
 }
 
 const canon = (path: string) => path.split('/').map((part, i) => (i === 0 && /^[a-z]:$/.test(part) ? part : canonPart(part))).join('/')
@@ -290,7 +297,7 @@ export function decide(policy: Policy, call: Call, ctx: { root: string; cwd?: st
   const cwd = ctx.cwd ?? ctx.root
 
   if (WRITE_TOOLS.includes(tool)) {
-    const raw = String(input.file_path ?? input.notebook_path ?? input.path ?? '')
+    const raw = String((tool === 'NotebookEdit' ? input.notebook_path : input.file_path ?? input.path) ?? '')
     if (!raw) return { action: 'deny', kind: 'read-only', why: tool + ' names no file' }
     const target = norm(cwd, raw)
     if (isProtected(target, policy, ctx.root) || isShortPolicyPath(target)) {
@@ -362,10 +369,12 @@ export function decide(policy: Policy, call: Call, ctx: { root: string; cwd?: st
 
   if (tool.startsWith('mcp__')) {
     const ws = words(tool)
-    // 'send_draft' sends a draft; 'send_message_draft' makes one: the two words side by side decide.
-    // In 'draft_and_send' the word "and" joins a send to the draft, so that is a send too.
-    const always = ws.some((w, i) => (list(policy.send.alwaysWords).includes(w) && [ws[i - 1], ws[i + 1]].some(n => policy.draftWords.includes(n)))
-      || ((list(policy.send.alwaysWords).includes(w) || list(policy.send.toolWords).includes(w)) && (ws[i - 1] === 'and' || ws[i + 1] === 'and')))
+    // 'send_message_draft' makes a draft. Every other name with a send word and a draft word sends:
+    // send_draft, send_the_draft, draft_then_send. "and" or "then" also joins a send to a draft.
+    const sends = list(policy.send.alwaysWords)
+    const always = ws.some((w, i) =>
+      ((sends.includes(w) || list(policy.send.toolWords).includes(w)) && [ws[i - 1], ws[i + 1]].some(n => n === 'and' || n === 'then'))
+      || (sends.includes(w) && ws.some((d, j) => policy.draftWords.includes(d) && !(j === i + 2 && ws[i + 1] === 'message'))))
     if (has(ws, policy.draftWords) && !always && !has(ws, policy.delete.toolWords)) return { action: 'allow-write', kind: 'tool', target: tool, backup: false, why: 'a draft tool' }
     // A person named this exact tool in send.allowTools: it skips the send-word check only.
     const listed = list(policy.send.allowTools).includes(tool)

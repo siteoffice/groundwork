@@ -68,7 +68,7 @@ Desktop, mobile and VS Code).
 | `mode` | `read-only` | `.groundwork\agent-policy.json` in your project |
 | `records` | `.md` files under `flows` and `handovers` | the same file |
 | `tools` | a list of built-in tools that only read or talk to you; `tools.allow` is empty | the same file |
-| `send.alwaysWords` | words that mean send even next to "draft" | the same file |
+| `send.alwaysWords` | words that mean send also in a name that says "draft" | the same file |
 
 In work mode the agent may change files, also outside the project folder, and run commands. How to
 turn it on, and what the policy does not catch, is in [policy\README.md](policy/README.md). The

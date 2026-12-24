@@ -550,14 +550,57 @@ def release_cases():
         write("read-only", "drafts/CL1A2B~1/skills/x/SKILL.md", "deny:read-only"),
         write("read-only", "drafts/notes~old.md", "allow-write"),
         write("read-only", "drafts/a.md", "allow-write", root="C:/Users/LONGNA~1/p", cwd="C:/Users/LONGNA~1/p"),
-        write("work", "GR1A2B~1/notes.md", "allow-write"),
+        write("work", "GR1A2B~1/notes.md", "deny:protected"),
+        write("work", "drafts/gr-notes~1.md", "allow-write"),
         write("work", "drafts/agent-policy.json", "allow-write"),
     ]
     return rows
 
 
+# cmd.exe expands %VAR% inside quoted words too.
+BREAK_OUT = "a %CMDCMDLINE:~-1% & echo pwned > marker.txt & rem "
+BATCH_RG = "rg '%s' ." % BREAK_OUT
+BATCH_GIT = "git log '--format=%CMDCMDLINE:~-1% & echo pwned > marker.txt & rem '"
+
+
+def batch_cases():
+    """The fourth review round."""
+    own = "py -3 '%s' --root " % GW
+
+    def nb(mode, path, other, want):
+        return case(mode, "NotebookEdit", {"notebook_path": path, "file_path": other}, want)
+
+    rows = [
+        ps(BATCH_RG, "deny:read-only"), ps(BATCH_GIT, "deny:read-only"),
+        ps(own + "'/w/p' new p '%s'" % BREAK_OUT, "deny:read-only"),
+        ps(own + "'%TEMP%' new p idea", "deny:read-only"),
+        ps("git log --format=%h", "allow"), ps(own + "'/w/p' new p '50% off'", "allow"),
+        ps("git log '--format=%h %s'", "deny"), ro("rg '%a%' .", "allow"),
+        # a cmdlet is never a batch file
+        ps("Select-String '%a%' a.txt", "allow"),
+        # a shim with delayed expansion also replaces text between two !
+        ps("rg '!OS:Windows_NT=--hello!' .", "deny"), ps("rg -g '!a' -g '!b' x", "allow"),
+        work(BATCH_RG, "allow-write", tool="PowerShell"),
+        work("rg 'a %CMDCMDLINE:~-1% & git push & rem ' .", "deny:send", tool="PowerShell"),
+        work("rg 'a %CMDCMDLINE:~-1% & del x & rem ' .", "deny:delete", tool="PowerShell"),
+        work("rg 'a %X% > .groundwork/agent-policy.json' .", "deny:protected", tool="PowerShell"),
+        work("Remove-Item build/a; " + BATCH_RG, "deny:delete", tool="PowerShell"),
+        work("Remove-Item build/a; rg 'a b' .", "allow-write", tool="PowerShell"),
+        # NotebookEdit writes notebook_path, whatever else the call holds
+        nb("read-only", "src/a.ipynb", "drafts/x", "deny:read-only"),
+        nb("read-only", "drafts/a.ipynb", ".groundwork/x", "allow-write"),
+    ]
+    for mode in ("read-only", "work"):
+        for name in ("draft_then_send", "send_the_draft", "draft_send", "send_saved_draft", "draft_message_then_send"):
+            rows.append(call(mode, "mcp__m__" + name, "deny:send"))
+        for name in ("send_message_draft", "create_reply_draft"):
+            rows.append(call(mode, "mcp__m__" + name, "allow-write"))
+    return rows
+
+
 def table():
-    return new_cases() + today_cases() + finding_cases() + attack_cases() + review_cases() + release_cases()
+    return (new_cases() + today_cases() + finding_cases() + attack_cases() + review_cases() + release_cases()
+            + batch_cases())
 
 
 def run_table(cases, module=POLICY_TS):
@@ -898,6 +941,36 @@ def test_powershell_reads_the_same():
     out = json.loads(r.stdout)
     assert not out["bad"], out["bad"]
     assert out["checked"] == len(lines) >= 20, (out["checked"], len(lines))
+
+
+BATCH_RULE = "const expands = (line: string) => "
+
+
+def test_batch_shim_runs_nothing_hidden(tmp_path):
+    """A real .cmd shim first on PATH: the lines the policy lets through without its rule write a
+    file, so the policy with the rule must refuse each of them."""
+    exe = shutil.which("powershell") or shutil.which("pwsh")
+    if exe is None or os.name != "nt":
+        pytest.skip("needs cmd.exe and PowerShell")
+    source = POLICY_TS.read_text(encoding="utf-8")
+    assert source.count(BATCH_RULE) == 1
+    broken = tmp_path / "noexpand.ts"
+    broken.write_text(source.replace(BATCH_RULE, BATCH_RULE + "false && "), encoding="utf-8")
+    box = tmp_path / "box"
+    box.mkdir()
+    for name in ("rg", "git"):
+        (box / (name + ".cmd")).write_bytes(b"@echo off\r\nexit /b 0\r\n")
+    lines = [BATCH_RG, BATCH_GIT]
+    cases = [case("read-only", "PowerShell", {"command": l}, "deny", root=str(box), cwd=str(box)) for l in lines]
+    assert [g["action"] for g in run_table(cases)] == ["deny"] * len(lines)
+    assert [g["action"] for g in run_table(cases, broken)] == ["allow"] * len(lines)
+    env = dict(os.environ, PATH=str(box) + os.pathsep + os.environ.get("PATH", ""))
+    for line in lines:
+        marker = box / "marker.txt"
+        subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", line], cwd=box, env=env,
+                       capture_output=True, text=True, timeout=120)
+        assert marker.exists(), line
+        marker.unlink()
 
 
 def test_long_input_is_fast():

@@ -12,9 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "install-matrix.yml"
 
 # Root suite floor (passed plus skipped of the root suite); raise it when root tests are added.
-# Windows runs the os.name == "nt" test blocks, Linux and macOS collect 8 fewer (621 at run 4e079bf, plus 7 contract tests).
-ROOT_FLOOR = 635
-ROOT_FLOOR_POSIX = 628
+# Windows runs the os.name == "nt" test blocks, Linux and macOS collect 8 fewer (621 at run 4e079bf, plus 8 contract tests).
+ROOT_FLOOR = 636
+ROOT_FLOOR_POSIX = 629
 
 
 def _text() -> str:

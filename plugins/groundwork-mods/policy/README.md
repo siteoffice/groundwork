@@ -14,9 +14,10 @@ The rules an agent follows in a folder that uses Groundwork. They sit in one pla
 2. **Drafts and notes are allowed.** The agent may write into a drafts folder (`drafts\` by
    default) and may write `.md` files under `flows\` and `handovers\` (the key `records`). A
    `receipts\` folder inside a flow stays closed to it. A draft is a file a person reads and
-   sends. The same goes for an MCP tool whose name says draft, unless a word next to it means
-   send (`send.alwaysWords`: `send_draft` is a send, `send_message_draft` is a draft) or "and"
-   joins a send word to it (`draft_and_send` is a send). A delete word wins over a draft word.
+   sends. The same goes for an MCP tool whose name says draft, unless the name also says send
+   (`send.alwaysWords`: `send_draft`, `send_the_draft` and `draft_then_send` are sends; the form
+   `send_message_draft` is a draft) or "and" or "then" joins a send word to it (`draft_and_reply`
+   is a send, `create_reply_draft` is a draft). A delete word wins over a draft word.
    In read-only mode no file tool writes into `.git` or to a file named `HEAD`, also inside a
    drafts folder: with those an agent could lay out a repository whose settings make git run a
    program. In read-only mode it also writes into no `.claude` folder, at any depth, drafts and
@@ -50,7 +51,8 @@ The rules an agent follows in a folder that uses Groundwork. They sit in one pla
    `agent-log.<UTC yyyyMMdd-HHmmss>.ndjson` in the same folder, nothing is deleted, and a new log
    starts. If a log line cannot be written, the policy still decides as before and the Setup Doctor
    shows "Agent log: the last write failed".
-6. **The rules are yours.** The agent's file tools can never write into `.groundwork\`, and they
+6. **The rules are yours.** The agent's file tools can never write into `.groundwork\`, also not
+   through its short names (`GROUND~1`, `GR1A2B~1`), and they
    write no `agent-policy.json` or `approvals.json` through a path that holds `~` and a digit. A shell
    command that names the folder is refused, unless it only reads or is the loop command. A script
    can still write there. When that happens to `agent-policy.json` or `approvals.json` during a
@@ -113,6 +115,11 @@ refused. PowerShell hands such a word without quotes to a program that is starte
 file, and `cmd.exe` then reads those characters as its own. This also refuses `rg 'a|b'` and
 `git diff HEAD^` there; write `HEAD~1`, or use Bash. The cmdlets of the shipped list, such as
 `Select-String`, are not batch files and are not held to this.
+
+`cmd.exe` also replaces `%NAME%` inside a quoted word, and the two `%` can sit in different words. So
+a PowerShell line with two or more `%` is refused: `git log --format=%h` runs,
+`git log '--format=%h %s'` does not (use Bash). A line with `!name:old=new!` is refused too, for a batch file that switches
+delayed expansion on. The cmdlets of the shipped list are not held to either rule.
 
 A built-in tool runs when it is on `tools.readOnly`. To add one, put its name in `tools.allow`; a
 tool on that list runs in both modes and gets no log line. An MCP tool runs when its name says read
@@ -183,6 +190,8 @@ command. Keep your own backups and read the log. Known limits:
   there is not, and neither is a change made later by a command left running in the background.
 - `cd .groundwork` is a reading command. A later command in work mode can write the policy from
   there without naming the folder.
+- In work mode a `cmd.exe` caret spelling (`.ground^work`) in a command reaches `.groundwork\`: the
+  policy does not read the caret as `cmd.exe` does.
 - The protection of `.groundwork\` covers the built-in file tools, not the file tools of an MCP
   server.
 - In work mode, other spellings of a delete or a send are not recognised, for example `ri`, `rd`,

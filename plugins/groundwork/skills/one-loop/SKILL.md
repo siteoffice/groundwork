@@ -31,6 +31,8 @@ pick it up tomorrow. When you accept the work at the last gate, you get a receip
   in the lines. Replace them with the full paths of this plugin and of the project folder.
 - Quote an idea, a note or a reason with double quotes. Use single quotes when the text holds `$`,
   a backtick, a backslash or `!`. A text with one of these and an apostrophe: reword it.
+- The policy refuses a curly quote or apostrophe in any shell. In PowerShell it also refuses a text
+  that holds `&`, `|`, `<`, `>` or `^` and no space, or two or more `%`. Reword it (`and`, `percent`).
 
 ```sh
 python '${CLAUDE_PLUGIN_ROOT}/engine/groundwork/gw.py' --root '${CLAUDE_PROJECT_DIR}' status
