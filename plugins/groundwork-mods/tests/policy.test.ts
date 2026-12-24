@@ -165,17 +165,27 @@ describe('the rules', () => {
 })
 
 // The hooks, end to end: the engine below them is a small in-memory file system.
-function stage($: any, on: any, files: Map<string, string>, core: { n: number }, cwd: string = ROOT) {
+// `run` is what a tool does when it runs, `noWrite` a path the file system refuses to write, `versions`
+// the installed version folders of the groundwork plugin; `listed` notes the folders that were listed.
+type Extra = { run?: () => Record<string, unknown> | void; noWrite?: RegExp; versions?: string[]; listed?: string[] }
+
+function stage($: any, on: any, files: Map<string, string>, core: { n: number }, cwd: string = ROOT, extra: Extra = {}) {
   // The host resolves a path before the mock sees it: on Windows '/work/shop' arrives as 'C:\work\shop'.
   // Drop the drive so one POSIX-style key matches on every OS.
   const fwd = (p: string) => p.split('\\').join('/').replace(/^[A-Za-z]:/, '')
   const isDir = (p: string) => [...files.keys()].some(k => k.startsWith(p + '/'))
   mock.clock(on)
   on('session.cwd', () => ({ value: cwd }))
-  on('fs.exists', (_: unknown, e: { path: string }) => ({ value: files.has(fwd(e.path)) || isDir(fwd(e.path)) || fwd(e.path).endsWith('/policy/agent-policy.json') }))
+  const installed = (p: string) => (extra.versions ?? []).some(v => p.endsWith('/groundwork/' + v + '/engine/groundwork/gw.py'))
+  on('fs.exists', (_: unknown, e: { path: string }) => ({ value: files.has(fwd(e.path)) || isDir(fwd(e.path)) || fwd(e.path).endsWith('/policy/agent-policy.json') || installed(fwd(e.path)) }))
+  on('fs.list', (_: unknown, e: { path: string }) => (extra.listed?.push(e.path), { value: (extra.versions ?? []).map(name => ({ name, kind: 'dir', size: 0, mtimeMs: 0, isLink: false })) }))
   on('fs.read', (_: unknown, e: { path: string }) => ({ value: fwd(e.path).endsWith('/policy/agent-policy.json') ? JSON.stringify(shipped) : files.get(fwd(e.path)) }))
-  on('fs.write', (_: unknown, e: { path: string; text: string }) => (files.set(fwd(e.path), e.text), { value: undefined }))
-  on('tool.call', () => ((core.n += 1), { result: {} }))
+  on('fs.write', (_: unknown, e: { path: string; text: string }) => {
+    if (extra.noWrite?.test(fwd(e.path))) return { deny: 'disk full' }
+    files.set(fwd(e.path), e.text)
+    return { value: undefined }
+  })
+  on('tool.call', () => ((core.n += 1), { result: {}, ...(extra.run?.() ?? {}) }))
 }
 
 const logOf = (files: Map<string, string>) =>
@@ -265,6 +275,92 @@ describe('the hooks', () => {
     const out = await $.tool.call({ tool: 'Write', file_path: ROOT + '/src/app.ts', content: 'x' })
     expect(out.deny).toBeUndefined()
     expect(files.has(ROOT + '/.groundwork/agent-log.ndjson')).toBe(true)
+  })
+
+  test('a copy that could not be written: the note says so and never says to delete', async ($, on) => {
+    const files = new Map<string, string>([[ROOT + '/drafts/post.md', 'the old text']])
+    const core = { n: 0 }
+    stage($, on, files, core, ROOT, { noWrite: /\.bak$/ })
+    const out = await $.tool.call({ tool: 'Write', file_path: 'drafts/post.md', content: 'new' })
+    expect(out.deny).toBeUndefined()
+    expect(core.n).toBe(1)
+    const line = logOf(files)[0]
+    expect(line.undo).toContain('No copy of drafts/post.md was kept')
+    expect(line.undo).not.toContain('delete')
+  })
+
+  test('a relative path is copied from the working folder, not from the project root', async ($, on) => {
+    const files = new Map<string, string>([
+      [ROOT + '/.groundwork/agent-policy.json', JSON.stringify({ mode: 'work' })],
+      [ROOT + '/src/app.ts', 'the old text'],
+    ])
+    stage($, on, files, { n: 0 }, ROOT + '/src')
+    await $.tool.call({ tool: 'Write', file_path: 'app.ts', content: 'new' })
+    const line = logOf(files)[0]
+    expect(files.get(ROOT + '/.groundwork/undo/' + line.receipt + '.bak')).toBe('the old text')
+  })
+
+  test('a shell command that changed a policy file leaves a policy-changed line and says so', async ($, on) => {
+    const files = new Map<string, string>([[ROOT + '/.groundwork/agent-policy.json', JSON.stringify({ mode: 'work' })]])
+    const extra: Extra = { run: () => void files.set(ROOT + '/.groundwork/approvals.json', '[]') }
+    stage($, on, files, { n: 0 }, ROOT, extra)
+    // a reading command, and a file that did not exist before
+    const read = await $.tool.call({ tool: 'Bash', command: 'git status' })
+    expect(String(read.context)).toContain('approvals.json changed while this command ran')
+    expect(logOf(files)[0]).toMatchObject({ decision: 'policy-changed', files: ['approvals.json'] })
+    // a command that fails, and both files
+    extra.run = () => {
+      files.set(ROOT + '/.groundwork/agent-policy.json', JSON.stringify({ mode: 'work', version: 1 }))
+      files.set(ROOT + '/.groundwork/approvals.json', '[1]')
+      return { isError: true }
+    }
+    const failed = await $.tool.call({ tool: 'Bash', command: 'python build.py' })
+    expect(String(failed.context)).toContain('agent-policy.json and approvals.json changed')
+    expect(String(failed.context)).not.toContain('Groundwork receipt')
+    expect(logOf(files).map(l => l.decision)).toEqual(['policy-changed', 'failed', 'policy-changed'])
+    // nothing is restored
+    expect(files.get(ROOT + '/.groundwork/approvals.json')).toBe('[1]')
+  })
+
+  test('no policy-changed line when the policy files stay as they were', async ($, on) => {
+    const files = new Map<string, string>([[ROOT + '/.groundwork/agent-policy.json', JSON.stringify({ mode: 'work' })]])
+    stage($, on, files, { n: 0 })
+    await $.tool.call({ tool: 'Bash', command: 'git status' })
+    await $.tool.call({ tool: 'Bash', command: 'python build.py' })
+    expect(logOf(files).map(l => l.decision)).toEqual(['written'])
+  })
+
+  test('a project file with only tools.allow keeps the shipped tool list', async ($, on) => {
+    const files = new Map<string, string>([[ROOT + '/.groundwork/agent-policy.json', JSON.stringify({ tools: { allow: ['CronCreate'] } })]])
+    const core = { n: 0 }
+    stage($, on, files, core)
+    expect((await $.tool.call({ tool: 'Read', file_path: 'src/app.ts' })).deny).toBeUndefined()
+    expect((await $.tool.call({ tool: 'CronCreate' })).deny).toBeUndefined()
+    expect((await $.tool.call({ tool: 'RemoteTrigger' })).deny).toContain('not on the read-only tool list')
+    expect(core.n).toBe(2)
+  })
+
+  test('an old project file with only mode still works', async ($, on) => {
+    const files = new Map<string, string>([[ROOT + '/.groundwork/agent-policy.json', JSON.stringify({ mode: 'work' })]])
+    const core = { n: 0 }
+    stage($, on, files, core)
+    expect((await $.tool.call({ tool: 'Read', file_path: 'src/app.ts' })).deny).toBeUndefined()
+    expect((await $.tool.call({ tool: 'Write', file_path: 'src/app.ts', content: 'x' })).deny).toBeUndefined()
+    expect((await $.tool.call({ tool: 'RemoteTrigger' })).deny).toBeUndefined()
+    expect(core.n).toBe(3)
+  })
+
+  test('gw.py of every installed version counts as the own script, another file does not', async ($, on) => {
+    const listed: string[] = []
+    stage($, on, new Map<string, string>(), { n: 0 }, ROOT, { versions: ['0.9.1', '0.9.2'], listed })
+    const run = (script: string) => $.tool.call({ tool: 'Bash', command: "python '" + script + "' --root " + ROOT + ' new shop idea' })
+    // the first call is refused; it shows where the installed versions are looked for
+    expect((await run('/elsewhere/gw.py')).deny).toContain('read-only by default')
+    const versions = listed[0].split('\\').join('/')
+    for (const v of ['0.9.1', '0.9.2']) {
+      expect((await run(versions + '/' + v + '/engine/groundwork/gw.py')).deny).toBeUndefined()
+    }
+    expect((await run(versions + '/0.9.3/engine/groundwork/gw.py')).deny).toContain('read-only by default')
   })
 
   test('the agent cannot edit the approvals file', async ($, on) => {

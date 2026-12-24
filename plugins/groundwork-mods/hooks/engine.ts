@@ -121,6 +121,30 @@ export async function bundledEnginePath($: EngineInterface): Promise<string> {
   return ''
 }
 
+// Every gw.py the groundwork plugin ships that exists here: the sibling folder of a checkout and
+// each installed version folder. The policy lets these, and no other script, run the loop.
+export async function ownScripts($: EngineInterface): Promise<string[]> {
+  const root = $.plugin.root.replace(/\\/g, '/').replace(/\/+$/, '')
+  const up = (p: string) => p.replace(/\/[^/]*$/, '')
+  const versions = up(up(root)) + '/groundwork'
+  const tail = '/engine/groundwork/gw.py'
+  const candidates = [up(root) + '/groundwork' + tail]
+  try {
+    for (const e of await $.fs.list(versions)) candidates.push(versions + '/' + e.name + tail)
+  } catch {
+    // No installed versions to list: a checkout.
+  }
+  const out: string[] = []
+  for (const f of candidates) {
+    try {
+      if (await $.fs.exists(f)) out.push(f)
+    } catch {
+      // A folder that cannot be looked at holds no script of ours.
+    }
+  }
+  return out
+}
+
 export function engineIO($: EngineInterface): EngineIO {
   return {
     // The host wants a literal name here, and the rule only ever reads this one.
