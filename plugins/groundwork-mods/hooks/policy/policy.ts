@@ -139,9 +139,12 @@ const starts = (s: Seg, command: string) => command.trim().split(' ').every((w, 
 
 function readOnlySeg(s: Seg, p: Policy): boolean {
   const head = lower(s[0])
-  if (s.some(t => blocked(t, p))) return false
+  // Windows PowerShell 5.1 drops a comma before a word and splits at one after it: ",--output" and
+  // "--output," both reach the program as the flag, so each piece is checked.
+  const pieces = s.flatMap(t => t.split(','))
+  if (pieces.some(t => blocked(t, p))) return false
   // rg -z runs a program, like --search-zip.
-  if (head === 'rg' && s.some(t => /^-(?!-).*z/.test(t))) return false
+  if (head === 'rg' && pieces.some(t => /^-(?!-).*z/.test(t))) return false
   // bash runs a command held in an array index: test -v 'a[$(...)]'.
   if (head === 'test' && s.some(t => t.includes('['))) return false
   return p.readOnlyExact.some(c => starts(s, c) && c.trim().split(' ').length === s.length) || p.readOnlyCommands.some(c => starts(s, c))
@@ -168,6 +171,8 @@ export function deleteRefusal(policy: Policy, cmd: string, approvals: Approval[]
   const unfit = 'the line holds more than plain deletes, so an approval cannot cover it'
   if (!line) return unfit
   if (line.pipe) return 'run the delete without a pipe'
+  // To PowerShell a quoted word that starts with - is a path, not a flag.
+  if (tool === 'PowerShell' && /\s['"]-/.test(cmd)) return 'write a flag without quotes'
   for (const s of line.segs) {
     const c = policy.delete.commands.map(x => x.trim()).find(x => starts(s, x))
     if (!c) {
@@ -178,6 +183,8 @@ export function deleteRefusal(policy: Policy, cmd: string, approvals: Approval[]
     if (c.includes(' ')) return 'a person runs this git command'
     const rest = s.slice(1)
     if (rest.includes('--')) return 'run the delete without --'
+    // rmdir -p also removes the parent folders, which no approval names.
+    if (c === 'rmdir' && rest.some(t => /^(-[pv]*p[pv]*$|--p)/.test(t))) return 'name each folder, without the parents flag'
     if (rest.some(t => t.startsWith('-') && t.includes(':'))) return 'write a flag and its value as two words'
     if (rest.some(t => t.includes(','))) return 'name one target per word, without a comma'
     const targets = rest.filter(t => !t.startsWith('-'))
@@ -255,14 +262,16 @@ export function decide(policy: Policy, call: Call, ctx: { root: string; cwd?: st
       const [script, flag, dir, verb] = s.slice(at, at + 4)
       if (!script || flag !== '--root' || !dir || !LOOP_COMMANDS.includes(verb)) return false
       if (s.filter(t => t.startsWith('--root')).length !== 1 || !ctx.isOwnScript?.(script) || !checkable(dir)) return false
+      // PowerShell would pass another folder than the one written here.
+      if (tool === 'PowerShell' && /^,|,$/.test(dir)) return false
       const folder = norm(cwd, dir)
       return inside(folder, norm(ctx.root, '.')) && !isProtected(folder, policy, ctx.root)
     }
     const one = parse(cmd, tool)
     if (one?.length === 1 && own(one[0])) return { action: 'allow', why: "Groundwork's own loop command" }
     if (readOnlyLine(cmd, policy, tool)) return { action: 'allow', why: 'a read-only command' }
-    // Quotes and backslashes can split the name, so the text without them is tested too.
-    if ([l, l.replace(/['"\\`]/g, '')].some(t => t.includes('.groundwork') || /(^|[^a-z0-9_])ground~\d/.test(t))) {
+    // Quotes, backslashes and a continued line can split the name, so the text without them is tested too.
+    if ([l, l.replace(/\\\n|['"\\`]/g, '')].some(t => t.includes('.groundwork') || /(^|[^a-z0-9_])ground~\d/.test(t))) {
       return { action: 'deny', kind: 'protected', why: 'this command names .groundwork, which only a person changes' }
     }
     if (policy.send.commands.some(c => mentions(l, c))) {

@@ -400,7 +400,8 @@ def test_steps_and_flags_at_the_wrong_moment(tmp_path, capsys):
 
 
 def test_plain_names_only(tmp_path, capsys):
-    for bad in ("../../e", "..", ".", "a/b", "a\\b", "C:x", "a*b", "a?b", "a<b", "a|b", 'a"b', ""):
+    for bad in ("../../e", "..", ".", "a/b", "a\\b", "C:x", "a*b", "a?b", "a<b", "a|b", 'a"b', "",
+                ".groundwork", ".GroundWork.", "GROUND~1"):
         assert run(tmp_path, "new", bad, "an idea") == 1, bad
     assert run(tmp_path, "new", "demo", "   ") == 1
     assert run(tmp_path, "status", "demo/../x") == 1

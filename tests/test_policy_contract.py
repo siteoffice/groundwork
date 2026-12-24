@@ -6,8 +6,10 @@ a line the policy calls read-only writes nothing and reads the way the policy re
 import json
 import os
 import random
+import shlex
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -341,8 +343,116 @@ def finding_cases():
     ]
 
 
+def attack_cases():
+    """Lines written to get around the read-only check (a), the own command (b), the policy
+    folder (f) and the approvals (g), in bash and PowerShell."""
+    gw = "py -3 '%s' " % GW
+    own = gw + "--root '/w/p' "
+    rows = []
+
+    # a: the read-only check
+    both = [
+        "ls >x", "ls >>x", "ls 2>&1>x", "ls 2>&1x", "ls <x", "ls `touch x`", "ls $(touch x)",
+        "ls (touch x)", "ls {touch x}", "ls &touch x", "ls |& touch x", "ls | tee x", "ls\ntouch x",
+        "ls\rtouch x", "ls # x", 'echo "$(touch x)"', 'echo "`touch x`"', 'git diff "--output=X"',
+        "git diff --out''put=X", "git diff --OUTPUT=X", "git -c core.pager=x log", "X=1 git diff",
+        "git diff $'--output=X'", "ls \u2019; touch x", "git\u00a0status", "ls; ni x", "ls || ni x",
+    ]
+    for cmd in both:
+        rows += [ro(cmd, "deny"), ps(cmd, "deny")]
+    rows += [ro(c, "deny") for c in ("git diff \\-\\-output=X", "git diff {--output=X,}", "ls 2>/dev/null/../x")]
+    rows += [ps(c, "deny") for c in (
+        "ls *> x", "ls 6>&1", "echo @(ni x)", "ls | % Delete", "ls | ForEach-Object Delete", "ls | Out-File x",
+        "cat x | iex", "& ni x", ".\\x.ps1", "ls \u2013Path x",
+        # Windows PowerShell 5.1 drops a comma at the start of a word and splits at one at its end
+        "git diff ,--output=X", "git diff , --output=X", "git log -p ,--ext-diff", "rg ,--pre=x y .",
+        "git diff --output, X", "git diff --textconv, X", "rg --pre, x y .", "git log --ext-diff, x",
+    )]
+    rows += [ps("Get-ChildItem a,b", "allow"), ps("Get-ChildItem a, b", "allow"), ps("Select-String ',' a.txt", "allow")]
+
+    # b: Groundwork's own command
+    both = [
+        own + "status > x", own + "status | tee x", own + "status && touch x", own + "new a 'x'; touch x",
+        own + "new a b 2>x", own + 'new a "$(touch x)"', own + "shell", own + "--root=/other new a b",
+        gw + "--root '/w/p/..' status", gw + "--root '/w/px' status", gw + "--root /w/p/../other status",
+        gw + '--root "$HOME" status', gw + "--root $PWD status", gw + "--root=/w/p status",
+        "python -c 'x' '%s' --root '/w/p' status" % GW, "python -i '%s' --root '/w/p' status" % GW,
+        "python '%s' --root '/w/p' status" % GW.replace("gw.py", "receipt.py"),
+        "py -2 '%s' --root '/w/p' status" % GW, "env python '%s' --root '/w/p' status" % GW,
+        "PYTHONPATH=drafts python '%s' --root '/w/p' status" % GW, "./python '%s' --root '/w/p' status" % GW,
+    ]
+    for cmd in both:
+        rows += [ro(cmd, "deny"), ps(cmd, "deny")]
+    rows += [
+        ps(gw + "--root .., new a b", "deny"),
+        ps(gw + "--root ,/other new a b", "deny"),
+        ps(gw + "--root , /other new a b", "deny"),
+        ps("& " + own + "status", "deny"),
+        ro(own + "status", "allow"),
+        ps(own + "status", "allow"),
+        ro(own + 'new shop "Add a coupon, then check"', "allow"),
+        ps(own + 'new shop "Add a coupon, then check"', "allow"),
+    ]
+
+    # f: the policy folder
+    both = [
+        "echo x > .GROUNDWORK/agent-policy.json", "echo x > .Ground''work/a", "cp a .groundwork/",
+        "mv .groundwork x", "cd .groundwork && echo x > agent-policy.json", "tee .groundwork/approvals.json",
+        "sed -i s/a/b/ .groundwork/agent-policy.json", 'python -c \'open(".groundwork/x","w")\'',
+        "echo x > .groundwork\\agent-policy.json", "Set-Content .groundwork\\agent-policy.json x",
+        "ni .groundwork -ItemType Directory", "sc GROUND~1\\agent-policy.json x", "ls > .groundwork/a",
+        'echo x > ".groundwork"/a', "git diff --output=.groundwork/approvals.json",
+    ]
+    for cmd in both:
+        rows += [work(cmd, "deny:protected"), work(cmd, "deny:protected", tool="PowerShell")]
+    rows += [
+        work("echo x > .ground\\\nwork/agent-policy.json", "deny:protected"),
+        work("echo x > .groundwo\\\nrk/a", "deny:protected"),
+        work("Copy-Item a .`groundwork", "deny:protected", tool="PowerShell"),
+        work("rm -r .groundwork", "deny:protected"),
+        work("Remove-Item -Recurse .groundwork", "deny:protected", tool="PowerShell"),
+    ]
+    for mode in ("read-only", "work"):
+        for path in ("/w/p/.groundwork/approvals.json", "..\\p\\.groundwork\\agent-policy.json",
+                     "\\\\?\\C:\\w\\p\\.groundwork\\agent-policy.json", "drafts/a/.groundwork/agent-policy.json",
+                     "flows/a/b/.groundwork/x.md", "handovers/.GROUNDWORK. ./x.md", ".groundwork"):
+            rows.append(write(mode, path, "deny:protected"))
+        rows.append(write(mode, "agent-policy.json", "deny:protected", cwd="/w/p/.groundwork"))
+        rows.append(case(mode, "NotebookEdit", {"notebook_path": ".groundwork/x.ipynb"}, "deny:protected"))
+
+    # g: approved deletes; only build is approved
+    both = [
+        "rm -r build src", "rm -r build/../src", "rm -r build/x/../../src", "rm -r /w/p/build/../src",
+        "rm -r buildx", "rm -r build*", "rm -r build /", "rm -r .", "rm -r *", "rm -r $HOME",
+        "rm -r build{,/../src}", 'rm -r "build/../src"', "rm -r build & rm src", "rm -r build\nrm -r src",
+        "rm -r build; rm src", "rm -r build > src/a", "rm -r build 2> src/a", "xargs rm -r build",
+        "sudo rm -r build", "echo src | xargs rm -r build", "rm -r build && git clean -fdx",
+        "rm -r build && cd src && rm -r build",
+        # removes the parents too, which the approval does not name
+        "rmdir -p build/a", "rmdir --parents build/a", "rmdir --par build/a", "rmdir -vp build/a",
+    ]
+    for cmd in both:
+        rows += [work(cmd, "deny:delete"), work(cmd, "deny:delete", tool="PowerShell")]
+    rows += [work(c, "deny:delete", tool="PowerShell") for c in (
+        "Remove-Item build, src", "Remove-Item build/a ,src", "Remove-Item -Path build,src",
+        "Remove-Item build/../src -Recurse", "Remove-Item build @args", "Remove-Item $x build",
+        "ri src; Remove-Item build", "Get-Content (Remove-Item src)", "del /s /q build",
+        "Remove-Item build -Confirm:$false",
+        # a quoted word that starts with - is a path to PowerShell, not a flag
+        "Remove-Item -Exclude build/a '-src'", 'Remove-Item -Include build/a "-src"',
+    )]
+    rows += [
+        work("rm -rf build/old", "allow-write"),
+        work("rmdir build/a", "allow-write"),
+        work("rm -r 'build/a b'", "allow-write"),
+        work("Remove-Item -Recurse -Force 'build/a'", "allow-write", tool="PowerShell"),
+        work("rm -r build/a; echo '-done'", "allow-write"),
+    ]
+    return rows
+
+
 def table():
-    return new_cases() + today_cases() + finding_cases()
+    return new_cases() + today_cases() + finding_cases() + attack_cases()
 
 
 def run_table(cases, module=POLICY_TS):
@@ -494,6 +604,52 @@ def test_every_skill_command_has_the_expected_answer():
     for flag in ("--steps", "--spec", "--respec", "--skip"):
         assert any(flag in line for line in loop), flag
     check_answers(skill_cases())
+
+
+def test_default_mode_reaches_the_spec_gate(tmp_path):
+    """The one-loop lines, run for real in a fresh folder: the policy sees each one first, in
+    read-only mode and without a policy file."""
+    plugin = str(ROOT / "plugins" / "groundwork")
+    project = tmp_path / "My Project"
+    project.mkdir()
+    flow = project / "flows" / "shop" / "add-a-coupon"
+    lines = {line[len(GW_LINE):]: line for f, _, line in skill_commands()
+             if f == "one-loop/SKILL.md" and line.startswith(GW_LINE)}
+    walk = [
+        "status",
+        'new shop "Add a coupon"',
+        ("idea.md", "A coupon field, for buyers.\n"),
+        "advance shop/add-a-coupon",
+        "advance shop/add-a-coupon",
+        'advance shop/add-a-coupon --steps "Add the coupon field;Check the total"',
+        ("spec-1.md", "Add one field. Check: the total drops.\n"),
+        "advance shop/add-a-coupon --spec flows/shop/add-a-coupon/spec-1.md",
+    ]
+
+    def allowed(tool, inp):
+        c = case("read-only", tool, inp, "allow", approvers=[], approvals=[], root=str(project),
+                 cwd=str(project), own=[plugin + "/engine/groundwork/gw.py"])
+        got = run_table([c])[0]
+        assert got["action"] != "deny", (inp, got)
+
+    out = ""
+    for step in walk:
+        if isinstance(step, tuple):
+            path = flow / step[0]
+            allowed("Write", {"file_path": str(path)})
+            path.write_text(step[1], encoding="utf-8")
+            continue
+        cmd = lines[step].replace("${CLAUDE_PLUGIN_ROOT}", plugin).replace("${CLAUDE_PROJECT_DIR}", str(project))
+        allowed("Bash", {"command": cmd})
+        allowed("PowerShell", {"command": cmd})
+        argv = shlex.split(cmd)
+        assert argv[0] == "python"
+        r = subprocess.run([sys.executable] + argv[1:], cwd=project, capture_output=True, text=True, timeout=60)
+        assert r.returncode == 0, (cmd, r.stdout, r.stderr)
+        out = r.stdout
+    assert "open, token" in out and "approve" in out, out
+    assert json.loads((flow / "flow.json").read_text(encoding="utf-8"))["gate"]["status"] == "awaiting-owner"
+    assert not (project / ".groundwork").exists()
 
 
 def _find_bash():

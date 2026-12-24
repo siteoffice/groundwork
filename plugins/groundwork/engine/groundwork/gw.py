@@ -38,6 +38,9 @@ def _safe(name, what):
     name = (name or "").strip()
     if not name or name.strip(".") == "" or re.search(r'[\\/:*?"<>|\x00-\x1f]', name):
         raise ValueError("%s must be one plain folder name, got %r" % (what, name))
+    # The policy folder, also as Windows reads it: trailing dots dropped, or its short name.
+    if re.fullmatch(r"\.groundwork|ground~\d+", name.rstrip(". ").lower()):
+        raise ValueError("%s may not be the policy folder, got %r" % (what, name))
     return name
 
 
