@@ -21,6 +21,8 @@ export type DoctorFacts = {
   agentLog?: { at: string; reason: string } | null
   /** The full tool names the policy lets send (send.allowTools); empty or missing when none. */
   sendAllowTools?: string[]
+  /** The policy's mode as written, the project's policy file, whether it exists, and whether the pack is off in this folder. */
+  policy?: { mode: string; file: string; exists: boolean; off: boolean }
 }
 
 /** What the Fleet keeps of a fresh BurnMon snapshot: the counts, and the group of each session item by session id. */

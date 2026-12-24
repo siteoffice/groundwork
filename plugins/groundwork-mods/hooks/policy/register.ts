@@ -9,7 +9,7 @@ import { ownScripts, resolvePath } from '../engine'
 import { decide, parents, receiptId, SHELL_TOOLS, undoNote } from './policy'
 import type { Approval, Decision, Policy } from './policy'
 
-const PROJECT_POLICY = '.groundwork/agent-policy.json'
+export const PROJECT_POLICY = '.groundwork/agent-policy.json'
 
 async function readJson<T>($: EngineInterface, path: string, fallback: T): Promise<T> {
   try {
