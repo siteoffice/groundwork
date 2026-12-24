@@ -12,9 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "install-matrix.yml"
 
 # Root suite floor (passed plus skipped of the root suite); raise it when root tests are added.
-# Windows runs the os.name == "nt" test blocks, Linux and macOS collect 8 fewer (621, run 4e079bf).
-ROOT_FLOOR = 628
-ROOT_FLOOR_POSIX = 621
+# Windows runs the os.name == "nt" test blocks, Linux and macOS collect 8 fewer (621 at run 4e079bf, plus 7 contract tests).
+ROOT_FLOOR = 635
+ROOT_FLOOR_POSIX = 628
 
 
 def _text() -> str:
@@ -95,7 +95,7 @@ def test_triggers():
 
 def test_floors_in_workflow():
     text = _text()
-    for floor in (991, 190, 219):
+    for floor in (999, 190, 230):
         assert re.search(r"--floor %d --log " % floor, text), "--floor %d --log missing" % floor
     # The root floor is per OS, read from the matrix.
     assert "--suite root --floor ${{ matrix.root_floor }}" in text

@@ -28,15 +28,15 @@ jobs:
         os: [windows-latest, macos-latest, ubuntu-24.04]
         python: ['3.9', '3.13']
         # Root suite floor per OS (passed plus skipped). Linux and macOS collect 8 fewer tests than
-        # Windows because of the os.name == "nt" test blocks in tests/. 621 is the count from run
-        # 4e079bf; Windows keeps 628.
+        # Windows because of the os.name == "nt" test blocks in tests/. 628 is the count from run
+        # 4e079bf (621) plus the 7 policy contract tests; Windows has 635.
         include:
           - os: windows-latest
-            root_floor: 628
+            root_floor: 635
           - os: macos-latest
-            root_floor: 621
+            root_floor: 628
           - os: ubuntu-24.04
-            root_floor: 621
+            root_floor: 628
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,7 +72,7 @@ jobs:
           cd plugins/groundwork/engine && python -m pytest foreman groundwork snip -q -rs | tee "$RUNNER_TEMP/engine.txt"
 
       - name: Engine floor
-        run: python scripts/ci_report.py floor --suite engine --floor 991 --log "$RUNNER_TEMP/engine.txt"
+        run: python scripts/ci_report.py floor --suite engine --floor 999 --log "$RUNNER_TEMP/engine.txt"
 
       - name: Board suite
         run: |
@@ -97,7 +97,7 @@ jobs:
 
       - name: Mods floor
         if: steps.mods.outputs.result == 'proven'
-        run: python scripts/ci_report.py floor --suite mods --floor 219 --log "$RUNNER_TEMP/mods.txt"
+        run: python scripts/ci_report.py floor --suite mods --floor 230 --log "$RUNNER_TEMP/mods.txt"
 
       - name: Install probe, marketplace add
         run: python scripts/ci_report.py probe --name "marketplace add" -- claude plugin marketplace add "$GITHUB_WORKSPACE"

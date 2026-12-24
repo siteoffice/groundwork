@@ -3,6 +3,14 @@
 All notable changes. The version is one clock for the whole repository: `groundwork`,
 `groundwork-mods` and the marketplace move together.
 
+## Unreleased
+
+- **The first flow starts in the default mode, and every verdict has a next step.** `one-loop` now gives each command as one full line, which the agent policy allows in read-only mode. After reject you choose a new spec (`advance --respec`) or skip the step (`advance --skip "<reason>"`), after hold the work goes on (`advance`), and after park `resume` picks the flow up. The agent may write the `.md` notes under `flows\` and `handovers\` (the new key `records`). The Setup Doctor shows the policy mode and how to change it, and the setup guide, the README and the policy README show the file that turns on work mode.
+- **The policy is stricter where it let too much through.** Read-only mode can no longer be left through a redirect, an output flag or a policy file in a drafts folder. `.groundwork` is protected at any depth and in any case, `send_draft` counts as a send, a git delete is never covered by an approval, and only the exact value `work` is work mode. In work mode a command that changes `agent-policy.json` or `approvals.json` gets a `policy-changed` log line. An undo note no longer says to delete a file when no copy of it could be kept.
+- **The text says where work mode stops.** In work mode the policy stops the usual ways to push, send and delete, and does not understand every command. It reads the text of a command, so a push made inside the git skill's own script (`git_flow`, steps `propose` and `land`) is not seen by it.
+- **This can surprise you: the spec gate now needs a spec file.** `advance` opens the gate only with `--spec` and a `.md` file inside the project that exists and is not empty. A flow that 0.9.1 left at an approved gate without a spec records one with the same flag and goes on.
+- **This can surprise you: read-only mode denies built-in tools that are not on the list.** The list is `tools.readOnly` in `agent-policy.json`. Add a tool you want to `tools.allow` in your project's `.groundwork\agent-policy.json`.
+
 ## 0.9.1
 
 - **The engine names the 5.6 generation and prices it per model.** The expected model per class is now `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-haiku-5-5` and `claude-fable-5-2`. The budget fence has prices for these, uses the higher Haiku 5.5 price for a prompt over 100,000 tokens, and prices a Sonnet 5.5 cache read at 0.10 instead of 0.20.
