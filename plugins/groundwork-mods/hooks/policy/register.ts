@@ -149,7 +149,7 @@ export const registerPolicy: Register = (on, options) => {
     }
     const ran = await next(e)
     const failed = ran.deny !== undefined || ran.isError === true
-    const undo = undoNote(d, receipt, policy.undoFolder, existed)
+    const undo = undoNote(d, receipt, policy.undoFolder, existed ? 'copy' : 'new')
     await append($, log, {
       ts: nowIso, tool, decision: failed ? 'failed' : 'written', kind: d.kind, target: d.target,
       receipt, undo,

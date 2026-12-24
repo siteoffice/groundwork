@@ -43,7 +43,16 @@ export const shipped = {
       "notify",
       "invite"
     ],
-    "allowTools": []
+    "allowTools": [],
+    "alwaysWords": [
+      "send",
+      "post",
+      "publish",
+      "submit",
+      "broadcast",
+      "tweet",
+      "schedule"
+    ]
   },
   "draftWords": [
     "draft"
@@ -146,7 +155,9 @@ export const shipped = {
     "git remote -v",
     "python --version",
     "py -3 --version",
-    "node --version"
+    "node --version",
+    "python3 --version",
+    "py --version"
   ],
   "blockedArgs": [
     "--output",
@@ -173,5 +184,66 @@ export const shipped = {
     "count"
   ],
   "log": ".groundwork/agent-log.ndjson",
-  "undoFolder": ".groundwork/undo"
+  "undoFolder": ".groundwork/undo",
+  "records": {
+    "folders": [
+      "flows",
+      "handovers"
+    ],
+    "extensions": [
+      ".md"
+    ]
+  },
+  "tools": {
+    "readOnly": [
+      "Read",
+      "Glob",
+      "Grep",
+      "LSP",
+      "WebFetch",
+      "WebSearch",
+      "ToolSearch",
+      "Skill",
+      "Agent",
+      "SendMessage",
+      "ListAgents",
+      "ListConnectors",
+      "ListPlugins",
+      "ListSkills",
+      "SearchMcpRegistry",
+      "SearchPlugins",
+      "SearchSkills",
+      "ListMcpResourcesTool",
+      "ReadMcpResourceTool",
+      "ReadMcpResourceDirTool",
+      "GetTask",
+      "TaskCreate",
+      "TaskGet",
+      "TaskList",
+      "TaskUpdate",
+      "TaskStop",
+      "TodoWrite",
+      "CronList",
+      "Poll",
+      "WaitForMcpServers",
+      "FetchInboxMessage",
+      "ReadNotifications",
+      "ReadWidgetContext",
+      "AskUserQuestion",
+      "EnterPlanMode",
+      "ExitPlanMode",
+      "SendUserMessage",
+      "SendUserFile",
+      "ReportFindings",
+      "ProposeGoal",
+      "WrapUp",
+      "EndConversation",
+      "SuggestConnectors",
+      "SuggestPluginInstall",
+      "SuggestSkills",
+      "ShowOnboardingRolePicker",
+      "OfferChromeSetup"
+    ],
+    "allow": []
+  }
 }
