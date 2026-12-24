@@ -6,42 +6,103 @@ The rules an agent follows in a folder that uses Groundwork. They sit in one pla
 
 ## The rules
 
-1. **Read-only by default.** The agent may read, list and search. It may not change files or run
-   commands that change things.
-2. **Drafts are allowed.** The agent may write into a drafts folder (`drafts\` by default). A
-   draft is a file a person reads and sends. The same goes for an MCP tool whose name says draft.
-3. **Sends are blocked.** `git push`, a pull request, an email or chat message, a post, a publish.
-   The agent writes the draft; you send it.
+1. **Read-only by default.** The agent reads, lists and searches, runs Groundwork's own loop
+   command, and writes drafts and the notes of a flow. Nothing else, until you open more: the
+   mode, an approval to delete, `send.allowTools` or `tools.allow`.
+2. **Drafts and notes are allowed.** The agent may write into a drafts folder (`drafts\` by
+   default) and may write `.md` files under `flows\` and `handovers\` (the key `records`). A
+   `receipts\` folder inside a flow stays closed to it. A draft is a file a person reads and
+   sends. The same goes for an MCP tool whose name says draft, unless a word next to it means
+   send (`send.alwaysWords`: `send_draft` is a send, `send_message_draft` is a draft). A delete
+   word wins over a draft word.
+3. **The usual ways to send are blocked, in both modes.** `git push`, a pull request, an email or
+   chat message, a post, a publish. The agent writes the draft; you send it. The policy reads the
+   text of a command and the name of a tool, so it does not see a send that a script makes.
    A tool name can hold a send word and still go only to your own conversation. To open one
    tool, add its full name to `send.allowTools` in `.groundwork\agent-policy.json`, for example
    `{ "send": { "allowTools": ["mcp__myserver__post_message"] } }`. The list is empty by default,
    takes exact names only (no wildcard, no whole server), and applies in both modes. It skips the
-   send-word check only: the delete rule, the protected folder and the shell send rule stay.
-   Each call of a listed tool gets a log line, and the Setup Doctor names the list. Only you write
-   this file, because the agent cannot write into `.groundwork\`.
-4. **No delete without a named person.** A delete runs only when a person named in `approvers`
-   has recorded approval for that exact target, and the approval has not expired.
-5. **Every write is logged.** One line per write in `.groundwork\agent-log.ndjson`: when, what,
-   a receipt id and an undo note. For a file the agent changed, the old copy is kept in
-   `.groundwork\undo\` so the undo note is one copy command. Blocked attempts are logged too.
-   The log rotates at 1 MiB: the full log is copied to `agent-log.<UTC yyyyMMdd-HHmmss>.ndjson` in the same folder, nothing is deleted, and a new log starts. If a log line cannot be written, the policy still decides as before and the Setup Doctor shows "Agent log: the last write failed".
-6. **Nobody edits the rules but you.** The agent can never write into `.groundwork\`.
+   send-word check only: the delete rule and the shell send rule stay. Each call of a listed tool
+   gets a log line, and the Setup Doctor names the list.
+4. **No delete without a named person.** A delete the policy recognises runs only when a person
+   named in `approvers` has recorded an approval for that exact target, and the approval has not
+   expired. See [Record an approval to delete](#record-an-approval-to-delete).
+5. **Writes are logged.** One line per write the policy lets through in
+   `.groundwork\agent-log.ndjson`: when, what, a receipt id and an undo note. For a file tool the
+   old copy is kept in `.groundwork\undo\`, and the note is one copy command. For a new file the
+   note says to delete it. If the copy could not be saved, the note says that no copy was kept. A
+   command or a tool call has no automatic undo, and the note says so. Blocked attempts are logged
+   too. Reading commands, the loop command and the tools on `tools.readOnly` or `tools.allow` get
+   no line; a flow keeps its own log. The log rotates at 1 MiB: the full log is copied to
+   `agent-log.<UTC yyyyMMdd-HHmmss>.ndjson` in the same folder, nothing is deleted, and a new log
+   starts. If a log line cannot be written, the policy still decides as before and the Setup Doctor
+   shows "Agent log: the last write failed".
+6. **The rules are yours.** The agent's file tools can never write into `.groundwork\`. A shell
+   command that names the folder is refused, unless it only reads or is the loop command. A script
+   can still write there. When that happens to `agent-policy.json` or `approvals.json` during a
+   command in work mode, the log gets a `policy-changed` line and the session is told. Nothing is
+   restored.
 
-## Change the mode
+## Turn on work mode
 
-Set `"mode": "work"` in `.groundwork\agent-policy.json` in your project; it overrides the plugin's
-file. In work mode the agent may write anywhere in the project and run other commands. Rules 3 to
-6 still apply. Go back to `"read-only"` when you are done.
+The file is `.groundwork\agent-policy.json` in your project, and it overrides the plugin's file.
+Its content:
+
+```json
+{ "mode": "work" }
+```
+
+One command creates the folder and the file. It does not overwrite a file that exists: change the
+value of `mode` in that file instead. Run it yourself; the policy refuses it to the agent.
+
+```powershell
+# runs in: PowerShell. cwd: your project folder.
+if (Test-Path .groundwork\agent-policy.json) { 'The file exists. Set "mode" to "work" in it.' } else { New-Item -ItemType Directory -Force .groundwork | Out-Null; Set-Content .groundwork\agent-policy.json '{ "mode": "work" }' }
+```
+
+```bash
+# runs in: bash or zsh on macOS or Linux. cwd: your project folder.
+if [ -e .groundwork/agent-policy.json ]; then echo 'The file exists. Set "mode" to "work" in it.'; else mkdir -p .groundwork && echo '{ "mode": "work" }' > .groundwork/agent-policy.json; fi
+```
+
+In work mode the agent may change files, also outside the project folder, and run commands. Rules
+3 to 6 still apply, as far as the policy recognises a command. Keep your own backups. Set the value
+back to `"read-only"` when you are done. Only the exact value `work` is work mode; any other value
+is read-only.
 
 The project is the nearest folder, from where the agent works upward, that holds a
 `.groundwork\agent-policy.json` file; with no such file, the nearest `.groundwork\` folder. A `cd`
-into a subfolder does not leave the project, and a log folder left in a subfolder does not hide it. Add `.groundwork/` to the project's
-`.gitignore`: the log and the undo copies live there and are yours, not part of the work. The
-skeleton in `templates\skeleton\` already does.
+into a subfolder does not leave that project, and a log folder left in a subfolder does not hide
+it. Add `.groundwork/` to the project's `.gitignore`: the log and the undo copies live there and
+are yours, not part of the work. The skeleton in `templates\skeleton\` already does.
 
-In read-only mode a command also has to be free of script blocks (`{`), sub-expressions (`$(`,
-`@(`) and flags that name an output file or a program to run (`--output`, `--pre`,
-`--upload-pack`, `--ext-diff`, `--textconv`). Those turn a read into a write or a run.
+## What runs in read-only mode
+
+A command runs when every part of it is a reading command from `readOnlyCommands` or
+`readOnlyExact`. The line may hold plain words, quoted text, `&&`, `||`, `;`, `|` and `2>&1`; in
+Bash also `2>/dev/null`. A variable, another redirect, a script block, a sub-expression, a second
+line and a flag that names an output file or a program to run (`--output`, `--pre`,
+`--upload-pack`, `--ext-diff`, `--textconv` and the rest of `blockedArgs`, also shortened, and
+`rg -z`) turn the line into one that is refused. So does `test` with `[`.
+
+A built-in tool runs when it is on `tools.readOnly`. To add one, put its name in `tools.allow`; a
+tool on that list runs in both modes and gets no log line. An MCP tool runs when its name says read
+or draft, or it is in `send.allowTools`.
+
+## Keys you may change
+
+Your file needs only the keys you change. Inside `send`, `delete` and `tools`, a key you leave out
+keeps the shipped value. Every other key replaces the shipped one as a whole, so give `records`
+both `folders` and `extensions`.
+
+| Key | What it holds |
+|---|---|
+| `mode` | `read-only` or `work` |
+| `draftFolders` | folders the agent may always write into |
+| `records` | the folders and file extensions of notes the agent may always write |
+| `tools.readOnly`, `tools.allow` | built-in tools that run in read-only mode; `allow` is for your additions |
+| `send.commands`, `send.toolWords`, `send.alwaysWords`, `send.allowTools` | what counts as a send |
+| `delete.commands`, `delete.toolWords`, `delete.approvers`, `delete.approvalFile` | what counts as a delete, and who may approve one |
 
 ## Switch the policy off for a folder
 
@@ -62,17 +123,45 @@ can change it. Keep the list short.
 
 ## Record an approval to delete
 
-A person writes this file; the agent cannot. `.groundwork\approvals.json`:
+A person writes this file. `.groundwork\approvals.json`:
 
 ```json
 [{ "person": "Sam", "target": "build\\old-output", "until": "2026-12-31T23:59:59Z" }]
 ```
 
-`person` must also be listed in `approvers` in the policy. `target` is the folder or file; the
-approval covers it and what is inside it.
+`person` must also be listed in `delete.approvers` in the policy. `target` is the folder or file,
+read from the project folder; the approval covers it and what is inside it. An approval works in
+both modes.
+
+- The targets in a command are read from the folder the command runs in.
+- The line holds plain deletes of approved targets and reading commands, nothing else: no single
+  pipe, no comma list, no `--`, no folder change, and a flag and its value as two words.
+- A git delete (`git clean`, `git branch -d`, `git reset --hard`) is never covered by an approval.
+  A person runs it.
+- For an MCP tool that deletes, `target` is the exact tool name.
 
 ## What this is not
 
 A guardrail, not a security boundary. It stops an agent that is trying to do the work the normal
-way. It cannot stop a person, a script outside Claude Code, a link that leads out of a folder, or
-a command it does not recognise in work mode. Keep your own backups and read the log.
+way. It cannot stop a person or a script outside Claude Code, and it does not understand every
+command. Keep your own backups and read the log. Known limits:
+
+- In work mode, a name that is built while the command runs (a wildcard, brace expansion, a
+  variable, joined strings, a script) can reach `.groundwork\`. A changed `agent-policy.json` or
+  `approvals.json` is then logged and reported when the command returns. A change to another file
+  there is not, and neither is a change made later by a command left running in the background.
+- `cd .groundwork` is a reading command. A later command in work mode can write the policy from
+  there without naming the folder.
+- The protection of `.groundwork\` covers the built-in file tools, not the file tools of an MCP
+  server.
+- In work mode, other spellings of a delete or a send are not recognised, for example `ri`, `rd`,
+  `find -delete`, `\rm`, `git -C x clean`, `git -C x push` and a delete inside `-c` of another
+  shell.
+- An approval of the project folder also covers `.groundwork\` inside it. Paths are compared
+  without case, and symlinks and junctions are not followed.
+- A read-only git command can still run a program that the repository's own git settings name.
+- With no policy file and no `.groundwork\` folder above it, the project is the folder the agent
+  works in at that moment, so it moves with `cd`.
+- An unquoted `*` can expand to a file name that looks like a flag.
+- The policy cannot see whether you gave a verdict at a gate. The `one-loop` skill tells the agent
+  to ask you.

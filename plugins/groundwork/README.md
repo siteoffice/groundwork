@@ -48,12 +48,15 @@ In Claude Desktop: Settings, Plugins, Add marketplace, paste `siteoffice/groundw
 ## 4. Use
 
 Say "start a flow for <your change>" and `one-loop` stops at the spec gate. There are two gates.
-Spec: approve; reject (do not build this step); park (pause, answer later). Accept: ship (accept
-and merge); hold (send back); park (pause, answer later). Learnings run without a gate. Shipping at
+Spec: approve; reject (this spec will not do: you then choose a new spec, or skip the step); park
+(pause, answer later). Accept: ship (accept); hold (send back); park (pause, answer later).
+Groundwork merges nothing. Learnings run without a gate. Shipping at
 the accept gate writes a receipt to `flows\<project>\<slug>\receipts\`; it is the only verdict that
 does. Old records stay readable: older flows keep their old gate codes and still read, and the 0.5.0
 entry in `CHANGELOG.md` lists how they map.
-Say "retro" for the monthly check-up. The first 15 minutes are
+With `groundwork-mods`, the agent starts read-only: it can run the loop, but changing code needs
+work mode. Say "retro" for the monthly check-up; retro and the board write files outside `flows\`,
+so the agent needs work mode to run them. The first 15 minutes are
 in the [repo README](../../README.md#4-use), and every screen is in [docs\tour.md](../../docs/tour.md).
 
 ## 5. Settings
@@ -67,8 +70,9 @@ key is in the [repo README](../../README.md#5-settings).
 
 - The work step runs in your session, as plain work or as a sprint. The engine folder also holds a
   headless launcher, `sprint_runner.py`, that no skill calls and that is not supported in this release.
-- `siteoffice-git` saves, proposes and lands with `git push` and a pull request, and the agent
-  policy blocks every push. You run the push or the merge yourself.
+- `siteoffice-git` saves, proposes and lands with `git push` and a pull request. The agent policy
+  blocks a push written in an agent's command; it does not see the push the skill's own script
+  makes, so in work mode the agent can push through it.
 - The git guard needs Windows PowerShell or PowerShell 7, and Git Bash on Windows. With neither,
   raw git is not blocked.
 - Retro on Cowork for macOS is unverified, and its touch classes are heuristics. Read the counts as

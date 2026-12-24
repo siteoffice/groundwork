@@ -14,7 +14,7 @@ to merged.
 | Part | What it does | Default |
 |---|---|---|
 | Setup Doctor (`/setup-doctor`) | Checks the setup, with a copyable fix for each gap | on |
-| Agent policy | Read-only agent, drafts allowed, sends blocked, writes logged. See [policy\README.md](policy/README.md) | on |
+| Agent policy | Read-only agent; the loop, drafts and flow notes allowed; the usual ways to send blocked; writes logged. See [policy\README.md](policy/README.md) | on |
 | Fleet (`/fleet`) | What waits on you in every session | off |
 | Git lane (`/git`) | Your change as one lane, the next step as one button | off |
 
@@ -66,6 +66,13 @@ Desktop, mobile and VS Code).
 | `gitLane` | `false` | `/config` row "Git lane", or `pluginConfigs` in `settings.json` |
 | `policyOffFolders` | `""` | `/config` row "Policy off in these folders", or `pluginConfigs` in `settings.json`; folder paths separated by semicolons |
 | `mode` | `read-only` | `.groundwork\agent-policy.json` in your project |
+| `records` | `.md` files under `flows` and `handovers` | the same file |
+| `tools` | a list of built-in tools that only read or talk to you; `tools.allow` is empty | the same file |
+| `send.alwaysWords` | words that mean send even next to "draft" | the same file |
+
+In work mode the agent may change files, also outside the project folder, and run commands. How to
+turn it on, and what the policy does not catch, is in [policy\README.md](policy/README.md). The
+Setup Doctor shows the mode.
 
 ```json
 { "pluginConfigs": { "groundwork-mods": { "options": { "fleet": true, "gitLane": true } } } }
@@ -123,8 +130,9 @@ tokens a day. Each call adds one line to `~/.burnmon/overhead/<day>.ndjson`.
   The siteoffice-git engine's own steps are not changed by this.
 - **The Fleet's tick scan of `.claude\worktrees\agent-<id>` is unchanged.** It still looks in that
   folder for each known thread without waiting for a tool call.
-- **The Git lane runs git when you press its button.** The agent policy blocks every agent push. A
-  push or merge you start from a lane button is your own action, so the policy does not see it.
+- **The Git lane runs git when you press its button.** The agent policy blocks a push written in
+  an agent's command. A push or merge you start from a lane button is your own action, so the
+  policy does not see it.
 - **The agent policy is a guardrail, not a lock.** It cannot see a link that leads out of a folder,
   and in work mode it cannot judge a command it does not know.
 - **Hooks can be skipped** on a Claude organisation with managed settings. The Setup Doctor tells
