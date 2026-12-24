@@ -349,14 +349,151 @@ def run_table(cases, module=POLICY_TS):
     return node_json(DECIDE, module, {"policy": shipped(), "cases": cases})
 
 
-def test_decision_table():
-    cases = table()
+def check_answers(cases):
     bad = []
     for c, got in zip(cases, run_table(cases)):
         action, _, kind = c["want"].partition(":")
         if got["action"] != action or (kind and got.get("kind") != kind):
             bad.append((c["mode"], c["tool"], c["input"], "want " + c["want"], "got", got["action"], got.get("kind")))
     assert not bad, "\n".join(str(b) for b in bad)
+
+
+def test_decision_table():
+    check_answers(table())
+
+
+# Every command line a skill shows, with the answer of the policy: file, command, read-only, work.
+GW_LINE = "python '${CLAUDE_PLUGIN_ROOT}/engine/groundwork/gw.py' --root '${CLAUDE_PROJECT_DIR}' "
+
+SKILL_TABLE = [
+    ('one-loop/SKILL.md', GW_LINE + 'status', "allow", "allow"),
+    ('one-loop/SKILL.md', GW_LINE + 'new shop "Add a coupon"', "allow", "allow"),
+    ('one-loop/SKILL.md', GW_LINE + 'advance shop/add-a-coupon', "allow", "allow"),
+    ('one-loop/SKILL.md', GW_LINE + 'advance shop/add-a-coupon --steps "Add the coupon field;Check the total"', "allow", "allow"),
+    ('one-loop/SKILL.md', GW_LINE + 'advance shop/add-a-coupon --spec flows/shop/add-a-coupon/spec-1.md', "allow", "allow"),
+    ('one-loop/SKILL.md', GW_LINE + 'gate shop/add-a-coupon approve', "allow", "allow"),
+    ('one-loop/SKILL.md', GW_LINE + 'gate shop/add-a-coupon reject', "allow", "allow"),
+    ('one-loop/SKILL.md', GW_LINE + 'gate shop/add-a-coupon park', "allow", "allow"),
+    ('one-loop/SKILL.md', GW_LINE + 'advance shop/add-a-coupon --respec', "allow", "allow"),
+    ('one-loop/SKILL.md', GW_LINE + 'advance shop/add-a-coupon --skip "Not needed after all"', "allow", "allow"),
+    ('one-loop/SKILL.md', 'if (Test-Path .groundwork\\agent-policy.json) { \'The file exists. Set "mode" to "work" in it.\' } else { New-Item -ItemType Directory -Force .groundwork | Out-Null; Set-Content .groundwork\\agent-policy.json \'{ "mode": "work" }\' }', 'deny:protected', 'deny:protected'),
+    ('one-loop/SKILL.md', 'if [ -e .groundwork/agent-policy.json ]; then echo \'The file exists. Set "mode" to "work" in it.\'; else mkdir -p .groundwork && echo \'{ "mode": "work" }\' > .groundwork/agent-policy.json; fi', 'deny:protected', 'deny:protected'),
+    ('one-loop/SKILL.md', GW_LINE + 'gate shop/add-a-coupon ship "Checked at the checkout"', "allow", "allow"),
+    ('one-loop/SKILL.md', GW_LINE + 'gate shop/add-a-coupon hold "The total is wrong"', "allow", "allow"),
+    ('one-loop/SKILL.md', GW_LINE + 'resume shop/add-a-coupon', "allow", "allow"),
+    ('one-loop/SKILL.md', GW_LINE + 'close shop/add-a-coupon "Not needed any more"', "allow", "allow"),
+    ('retro/SKILL.md', "py -3 -I '<skill folder>\\scripts\\retro_config.py' where", 'deny:read-only', 'allow-write'),
+    ('retro/SKILL.md', "$root = '<root>'", 'deny:read-only', 'allow-write'),
+    ('retro/SKILL.md', "py -3 -I '<skill folder>\\scripts\\retro_config.py' init --root $root --period 30 --world '<world folder>=<report folder>' --gate-pattern 'go ahead*'", 'deny:read-only', 'allow-write'),
+    ('retro/SKILL.md', "py -3 -I '<skill folder>\\scripts\\retro_report.py' --root $root --days 30", 'deny:read-only', 'allow-write'),
+    ('retro/SKILL.md', 'ROOT="<root>"', 'deny:read-only', 'allow-write'),
+    ('retro/SKILL.md', 'python3 -I "<skill folder>/scripts/retro_report.py" --root "$ROOT" --days 30', 'deny:read-only', 'allow-write'),
+    ('retro/SKILL.md', "& '<skill folder>\\scripts\\register_retro_task.ps1' -Root $root", 'deny:read-only', 'allow-write'),
+    ('siteoffice-checkup/SKILL.md', 'ROOT="<root>"', 'deny:read-only', 'allow-write'),
+    ('siteoffice-checkup/SKILL.md', 'python3 "<skill folder>/scripts/checkup.py" --root "$ROOT" --out "$ROOT/<holding>/03_logs/checkup/$(date +%F)_checkup.md"', 'deny:read-only', 'allow-write'),
+    ('siteoffice-checkup/SKILL.md', "$root = '<root>'", 'deny:read-only', 'allow-write'),
+    ('siteoffice-checkup/SKILL.md', 'python \'<skill folder>\\scripts\\checkup.py\' --root $root --out "$root\\<holding>\\03_logs\\checkup\\$(Get-Date -Format yyyy-MM-dd)_checkup.md"', 'deny:read-only', 'allow-write'),
+    ('siteoffice-cleanup/SKILL.md', 'cd <skill folder>\\scripts', 'deny:read-only', 'allow-write'),
+    ('siteoffice-cleanup/SKILL.md', ".\\Invoke-SiteofficeAudit.ps1 -Root 'C:\\siteoffice\\<holding>' -Depth 2 -StaleDays 60 -OutCsv 'C:\\siteoffice\\<holding>\\_log\\2026-01-31_folder_audit.csv'", 'deny:read-only', 'allow-write'),
+    ('siteoffice-cleanup/SKILL.md', ".\\Invoke-SiteofficeOrphans.ps1 -Root 'C:\\siteoffice\\<holding>\\10_holding' -StaleDays 60 -OutCsv 'C:\\siteoffice\\<holding>\\10_holding\\04_assets\\2026-01-31_orphans.csv'", 'deny:read-only', 'allow-write'),
+    ('siteoffice-migrate/SKILL.md', 'cd <skill folder>\\scripts', 'deny:read-only', 'allow-write'),
+    ('siteoffice-migrate/SKILL.md', ".\\Invoke-SiteofficeAudit.ps1 -Root 'C:\\old-root' -Depth 2 -StaleDays 60 -OutCsv 'C:\\old-root\\<hub>\\04_engineering\\migration\\2026-01-31_folder_audit.csv'", 'deny:read-only', 'allow-write'),
+    ('siteoffice-migrate/SKILL.md', ".\\Invoke-SiteofficeInventory.ps1 -Root 'C:\\old-root' -StaysSubfolders @('Other') -LayoutNames @('hub','packs') -OutCsv 'C:\\old-root\\<hub>\\04_engineering\\migration\\2026-01-31_path_inventory.csv'", 'deny:read-only', 'allow-write'),
+    ('siteoffice-migrate/SKILL.md', "New-Item -ItemType Junction -Path 'C:\\siteoffice\\<holding>' -Target 'C:\\old-root' | Out-Null", 'deny:read-only', 'allow-write'),
+    ('siteoffice-migrate/SKILL.md', "Get-Item 'C:\\siteoffice\\<holding>' | Select-Object FullName, LinkType, Target", 'allow', 'allow'),
+    ('siteoffice-migrate/SKILL.md', ".\\Invoke-SiteofficeRestructure.ps1 -Map 'C:\\old-root\\<hub>\\04_engineering\\migration\\2026-01-31_migration_map.json'", 'deny:read-only', 'allow-write'),
+    ('siteoffice-migrate/SKILL.md', ".\\Invoke-SiteofficeRewrite.ps1 -Inventory 'C:\\old-root\\<hub>\\04_engineering\\migration\\2026-01-31_path_inventory.csv' -Map 'C:\\old-root\\<hub>\\04_engineering\\migration\\2026-01-31_migration_map.json'", 'deny:read-only', 'allow-write'),
+    ('siteoffice-migrate/SKILL.md', ".\\Invoke-SiteofficeTaskReregister.ps1 -Map 'C:\\old-root\\<hub>\\04_engineering\\migration\\2026-01-31_migration_map.json' -TaskPrefix 'ACME-' -PlanDir 'C:\\old-root\\<hub>\\04_engineering\\migration\\plans'", 'deny:read-only', 'allow-write'),
+    ('siteoffice-migrate/SKILL.md', "pwsh -File .\\Invoke-SiteofficeClaudeStateCopy.ps1 -Map 'C:\\old-root\\<hub>\\04_engineering\\migration\\2026-01-31_migration_map.json'", 'deny:read-only', 'allow-write'),
+    ('siteoffice-migrate/SKILL.md', ".\\Invoke-SiteofficeToolStateRewrite.ps1 -Map 'C:\\old-root\\<hub>\\04_engineering\\migration\\2026-01-31_migration_map.json'", 'deny:read-only', 'allow-write'),
+    ('siteoffice-migrate/SKILL.md', 'cd C:\\', 'deny:read-only', 'allow-write'),
+    ('siteoffice-migrate/SKILL.md', "& '<skill folder>\\scripts\\Invoke-SiteofficeRename.ps1' -Root 'C:\\estate\\50_projects\\old-name' -NewName 'new-name' -OutDir 'C:\\estate\\04_engineering\\migration'", 'deny:read-only', 'allow-write'),
+    ('siteoffice-migrate/SKILL.md', "& '<skill folder>\\scripts\\Invoke-SiteofficeRename.ps1' -Root 'C:\\estate\\50_projects\\old-name' -NewName 'new-name' -OutDir 'C:\\estate\\04_engineering\\migration' -Apply", 'deny:read-only', 'allow-write'),
+    ('siteoffice-migrate/SKILL.md', ".\\Invoke-SiteofficeAdopt.ps1 -Root 'C:\\estate\\50_projects\\loose-folder' -Type project -OutDir 'C:\\estate\\04_engineering\\migration'", 'deny:read-only', 'allow-write'),
+    ('siteoffice-migrate/SKILL.md', ".\\Invoke-SiteofficeAdopt.ps1 -Root 'C:\\estate\\50_projects\\loose-folder' -Type project -OutDir 'C:\\estate\\04_engineering\\migration' -Apply", 'deny:read-only', 'allow-write'),
+    ('siteoffice-migrate/SKILL.md', "& '<skill folder>\\scripts\\Invoke-SiteofficeRenameToRule.ps1' -Root 'C:\\estate' -OutDir 'C:\\estate\\04_engineering\\migration'", 'deny:read-only', 'allow-write'),
+    ('siteoffice-migrate/SKILL.md', "& '<skill folder>\\scripts\\Invoke-SiteofficeRenameToRule.ps1' -Root 'C:\\estate' -OutDir 'C:\\estate\\04_engineering\\migration' -Apply", 'deny:read-only', 'allow-write'),
+    ('sprint/SKILL.md', "$LIB = '<full path to the plugin>\\engine\\foreman\\sprints\\_lib'", 'deny:read-only', 'allow-write'),
+    ('sprint/SKILL.md', '$STEP = "$LIB\\sprint_step.py"', 'deny:read-only', 'allow-write'),
+    ('sprint/SKILL.md', '$DASH = "$LIB\\render_dashboard.py"', 'deny:read-only', 'allow-write'),
+    ('sprint/SKILL.md', '$ROOT = (Get-Location).Path', 'deny:read-only', 'allow-write'),
+    ('sprint/SKILL.md', 'python --version', 'allow', 'allow'),
+    ('sprint/SKILL.md', "LIB='<full path to the plugin>/engine/foreman/sprints/_lib'", 'deny:read-only', 'allow-write'),
+    ('sprint/SKILL.md', 'STEP="$LIB/sprint_step.py"', 'deny:read-only', 'allow-write'),
+    ('sprint/SKILL.md', 'DASH="$LIB/render_dashboard.py"', 'deny:read-only', 'allow-write'),
+    ('sprint/SKILL.md', 'ROOT="$PWD"', 'deny:read-only', 'allow-write'),
+    ('sprint/SKILL.md', 'python3 --version', 'allow', 'allow'),
+    ('sprint/SKILL.md', '$SPRINT = "$ROOT\\sprints\\<project>\\<slug>"', 'deny:read-only', 'allow-write'),
+    ('sprint/SKILL.md', 'python $STEP $SPRINT --phase plan --action sprint_start --actor orchestrator --iteration 1 --detail "spec read, task list written"', 'deny:read-only', 'allow-write'),
+    ('sprint/SKILL.md', 'if (Test-Path .groundwork\\agent-policy.json) { \'The file exists. Set "mode" to "work" in it.\' } else { New-Item -ItemType Directory -Force .groundwork | Out-Null; Set-Content .groundwork\\agent-policy.json \'{ "mode": "work" }\' }', 'deny:protected', 'deny:protected'),
+    ('sprint/SKILL.md', 'if [ -e .groundwork/agent-policy.json ]; then echo \'The file exists. Set "mode" to "work" in it.\'; else mkdir -p .groundwork && echo \'{ "mode": "work" }\' > .groundwork/agent-policy.json; fi', 'deny:protected', 'deny:protected'),
+    ('sprint/SKILL.md', 'python $STEP $SPRINT --phase dev --action task_start --actor agent:implementer --task 1 --detail "task 1 started"', 'deny:read-only', 'allow-write'),
+    ('sprint/SKILL.md', 'python $STEP $SPRINT --phase dev --action task_done --actor agent:implementer --task 1 --outcome pass --commit abc1234 --detail "task 1 done"', 'deny:read-only', 'allow-write'),
+    ('sprint/SKILL.md', 'python $STEP $SPRINT --phase test --action test_run --actor test --outcome pass --detail "pytest -q: exit 0, 12 passed"', 'deny:read-only', 'allow-write'),
+    ('sprint/SKILL.md', 'python $STEP $SPRINT --phase test --action verify_run --actor verify --outcome pass --detail "blind check: 5 of 5 criteria met"', 'deny:read-only', 'allow-write'),
+    ('sprint/SKILL.md', 'python $STEP $SPRINT --phase iterate --action iterate --actor orchestrator --iteration 2 --detail "round 2: two findings fed back"', 'deny:read-only', 'allow-write'),
+    ('sprint/SKILL.md', 'python $STEP $SPRINT --phase iterate --action cap_hit --actor orchestrator --outcome blocked --status capped --detail "round 5 ended without a pass"', 'deny:read-only', 'allow-write'),
+    ('sprint/SKILL.md', 'python $STEP $SPRINT --phase dev --action escalate --actor orchestrator --outcome blocked --status paused --detail "stopped to ask: what done means for task 1"', 'deny:read-only', 'allow-write'),
+    ('sprint/SKILL.md', 'python $STEP $SPRINT --phase done --action sprint_done --actor orchestrator --outcome pass --status passing --detail "report written"', 'deny:read-only', 'allow-write'),
+    ('sprint/SKILL.md', 'python $DASH status $SPRINT --no-color', 'deny:read-only', 'allow-write'),
+]
+
+SKILLS = ROOT / "plugins" / "groundwork" / "skills"
+SHELLS = {"sh": ("Bash", "PowerShell"), "bash": ("Bash",), "powershell": ("PowerShell",)}
+# The plugin folder and the project folder, each with a space.
+PLACES = [
+    ("C:\\Users\\a\\App Data\\groundwork", "C:\\Users\\a\\My Project"),
+    ("/home/a/app data/groundwork", "/home/a/my project"),
+]
+
+
+def skill_commands():
+    """(file, fence tag, line) of every command line in a fenced block of a skill."""
+    out = []
+    for path in sorted(SKILLS.glob("*/SKILL.md")) + sorted(SKILLS.glob("*/references/*.md")):
+        tag = None
+        for raw in path.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if line.startswith("```"):
+                tag = None if tag is not None else line[3:].strip()
+            elif tag in SHELLS and line and not line.startswith("#"):
+                out.append((path.relative_to(SKILLS).as_posix(), tag, line))
+    return out
+
+
+def skill_cases():
+    """One policy case per command, shell, mode and pair of folders; the answer comes from the table."""
+    answers = {(f, line): {"read-only": a, "work": b} for f, line, a, b in SKILL_TABLE}
+    cases = []
+    for f, tag, line in skill_commands():
+        forms = [line]
+        if line.startswith(GW_LINE):
+            forms += ["python3 " + line[len("python "):], "py -3 " + line[len("python "):]]
+        for plugin, project in PLACES:
+            for form in forms:
+                cmd = form.replace("${CLAUDE_PLUGIN_ROOT}", plugin).replace("${CLAUDE_PROJECT_DIR}", project)
+                for tool in SHELLS[tag]:
+                    for mode in ("read-only", "work"):
+                        cases.append(case(mode, tool, {"command": cmd}, answers.get((f, line), {}).get(mode, "no row"),
+                                          approvers=[], approvals=[], root=project, cwd=project,
+                                          own=[plugin + "/engine/groundwork/gw.py"]))
+    return cases
+
+
+def test_every_skill_command_has_the_expected_answer():
+    shown = {(f, line) for f, _, line in skill_commands()}
+    listed = {(f, line) for f, line, _, _ in SKILL_TABLE}
+    assert not shown - listed, "commands without a row: %s" % sorted(shown - listed)
+    assert not listed - shown, "rows without a command: %s" % sorted(listed - shown)
+    assert len(listed) == len(SKILL_TABLE)
+    assert all(a == b == "allow" for _, line, a, b in SKILL_TABLE if line.startswith(GW_LINE))
+    loop = [line for f, _, line in skill_commands() if f == "one-loop/SKILL.md" and "gw.py" in line]
+    assert loop and all(line.startswith(GW_LINE) for line in loop)
+    verbs = {line[len(GW_LINE):].split()[0] for line in loop}
+    assert verbs == {"status", "new", "advance", "gate", "resume", "close"}
+    for flag in ("--steps", "--spec", "--respec", "--skip"):
+        assert any(flag in line for line in loop), flag
+    check_answers(skill_cases())
 
 
 def _find_bash():
@@ -454,7 +591,7 @@ ConvertTo-Json @{ checked = $checked; bad = @($bad); major = $PSVersionTable.PSV
 
 def powershell_lines():
     """Every PowerShell line of the table that the scanner reads and the policy lets through."""
-    cases = [c for c in table() if c["tool"] == "PowerShell"]
+    cases = [c for c in table() + skill_cases() if c["tool"] == "PowerShell"]
     return [c["input"]["command"] for c, got in zip(cases, run_table(cases))
             if got["action"] != "deny" and got["parsed"]]
 
