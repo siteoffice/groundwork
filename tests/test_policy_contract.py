@@ -590,6 +590,24 @@ def batch_cases():
         nb("read-only", "src/a.ipynb", "drafts/x", "deny:read-only"),
         nb("read-only", "drafts/a.ipynb", ".groundwork/x", "allow-write"),
     ]
+    # a ) closes the block in which a shim forwards %*, and what follows is cmd.exe's own command
+    rows += [
+        ps("rg 'x)' else calc", "deny:read-only"), ps("rg 'x(' .", "deny:read-only"),
+        ps("rg 'x )' .", "allow"), ro("rg 'x)' .", "allow"), ps("Select-String 'x)' a.txt", "allow"),
+        ps(own + "'/w/p' new p 'why(x)'", "deny:read-only"), ps(own + "'/w/p' new p 'why (x)'", "allow"),
+        # a shim that forwards %1 %2 splits a word at , ; and =
+        ps("rg 'a;--pre=x' .", "deny:read-only"), ps("rg 'a=-z' .", "deny:read-only"),
+        ps("git log '--format=%h'", "allow"), ps("rg 'a;b=c,d' .", "allow"),
+    ]
+    # git before 2.46: --no-get cancels --get, and then a name and a value write the setting
+    for tool in ("Bash", "PowerShell"):
+        for cmd in ("git config --get core.fsmonitor", "git config --get remote.origin.url",
+                    "git config --get 'alias.a b'"):
+            rows.append(case("read-only", tool, {"command": cmd}, "allow"))
+        for cmd in ("git config --get --no-get core.fsmonitor 'calc'", "git config --get core.fsmonitor calc",
+                    "git config --get --no-get", "git config --get core.fsmonitor,calc",
+                    "git config --get x.y --no-get", "git config --get", "git config --get -z"):
+            rows.append(case("read-only", tool, {"command": cmd}, "deny:read-only"))
     for mode in ("read-only", "work"):
         for name in ("draft_then_send", "send_the_draft", "draft_send", "send_saved_draft", "draft_message_then_send"):
             rows.append(call(mode, "mcp__m__" + name, "deny:send"))
@@ -944,6 +962,7 @@ def test_powershell_reads_the_same():
 
 
 BATCH_RULE = "const expands = (line: string) => "
+SHIM_CLASS = "/[&|<>^()]/"
 
 
 def test_batch_shim_runs_nothing_hidden(tmp_path):
@@ -971,6 +990,22 @@ def test_batch_shim_runs_nothing_hidden(tmp_path):
                        capture_output=True, text=True, timeout=120)
         assert marker.exists(), line
         marker.unlink()
+
+    # The pnpm and older npm shape forwards %* inside parentheses: a bare ) ends the block early.
+    (box / "rg.cmd").write_bytes(b'@IF EXIST "%~dp0\\absent.exe" (\r\n  "%~dp0\\absent.exe" %*\r\n'
+                                 b') ELSE (\r\n  echo %*\r\n)\r\n')
+    line = "rg 'x)' else del victim.txt"
+    assert source.count(SHIM_CLASS) == 1
+    broken = tmp_path / "noparen.ts"
+    broken.write_text(source.replace(SHIM_CLASS, SHIM_CLASS.replace("()", "")), encoding="utf-8")
+    cases = [case("read-only", "PowerShell", {"command": line}, "deny", root=str(box), cwd=str(box))]
+    assert run_table(cases)[0]["action"] == "deny"
+    assert run_table(cases, broken)[0]["action"] == "allow"
+    victim = box / "victim.txt"
+    victim.write_bytes(b"x")
+    subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", line], cwd=box, env=env,
+                   capture_output=True, text=True, timeout=120)
+    assert not victim.exists(), line
 
 
 def test_long_input_is_fast():

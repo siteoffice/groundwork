@@ -74,7 +74,8 @@ export function mentions(line: string, c: string): boolean {
 // Bash and Monitor drop the backslash of \c; PowerShell keeps it.
 // glob: a word holds an unquoted * or ?, which the shell turns into file names after this check.
 // shim: a PowerShell word that a batch-file shim would get unquoted, so cmd.exe would read its
-// & | < > ^ as its own, or a line that cmd.exe would rewrite (expands). (A double quote inside a
+// & | < > ^ ( ) as its own (a ) ends the block in which a shim forwards %*, and what follows runs),
+// or a line that cmd.exe would rewrite (expands). (A double quote inside a
 // quoted word is refused by the scanner already.)
 export type Seg = string[] & { glob?: boolean; shim?: boolean }
 const PLAIN = /[A-Za-z0-9_.\/:@%+,~^*?=-]/
@@ -97,7 +98,7 @@ function scan(cmd: string, tool: string): { segs: Seg[]; pipe: boolean } | null 
   const end = () => {
     if (word === null) return
     const seg = segs[segs.length - 1]
-    if (ps && /[&|<>^]/.test(word) && !word.includes(' ')) seg.shim = true
+    if (ps && /[&|<>^()]/.test(word) && !word.includes(' ')) seg.shim = true
     seg.push(word); word = null
   }
   while (i < c.length) {
@@ -173,9 +174,13 @@ function readOnlySeg(s: Seg, p: Policy): boolean {
   const cmdlet = head.includes('-') && GLOB_SAFE.includes(head)
   if ((s.shim && !cmdlet) || (s.glob && !GLOB_SAFE.includes(head))) return false
   // Windows PowerShell 5.1 drops a comma before a word and splits at one after it: ",--output" and
-  // "--output," both reach the program as the flag, so each piece is checked.
-  const pieces = s.flatMap(t => t.split(','))
+  // "--output," both reach the program as the flag, so each piece is checked. A batch-file shim that
+  // forwards %1 %2 also splits a word at ; and =.
+  const pieces = s.flatMap(t => t.split(/[,;=]/))
   if (pieces.some(t => blocked(t, p))) return false
+  // git before 2.46 lets --no-get cancel --get, and then a name and a value write the setting. So
+  // --get takes one name and nothing else (a comma makes two words of it in PowerShell).
+  if (head === 'git' && lower(s[1] ?? '') === 'config' && lower(s[2] ?? '') === '--get' && (s.length !== 4 || /^-|,/.test(s[3]))) return false
   // rg -z runs a program, like --search-zip.
   if (head === 'rg' && pieces.some(t => /^-(?!-).*z/.test(t))) return false
   // bash runs a command held in an array index: test -v 'a[$(...)]'.

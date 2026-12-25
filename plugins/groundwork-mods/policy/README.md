@@ -110,11 +110,17 @@ flag would then act as one. So `git`, `rg`, `test` and every command you add to
 plain reading commands of the shipped list, such as `ls`, `cat`, `grep` and the `Get-` cmdlets,
 still take them. The loop command takes none at all.
 
-In PowerShell a word that holds `&`, `|`, `<`, `>` or `^` needs a space in it too, or the line is
-refused. PowerShell hands such a word without quotes to a program that is started through a batch
-file, and `cmd.exe` then reads those characters as its own. This also refuses `rg 'a|b'` and
-`git diff HEAD^` there; write `HEAD~1`, or use Bash. The cmdlets of the shipped list, such as
-`Select-String`, are not batch files and are not held to this.
+In PowerShell a word that holds `&`, `|`, `<`, `>`, `^`, `(` or `)` needs a space in it too, or the
+line is refused. PowerShell hands such a word without quotes to a program that is started through a
+batch file, and `cmd.exe` then reads those characters as its own: a `)` ends the block in which many
+npm and pnpm shims forward their arguments, and what follows runs. This also refuses `rg 'a|b'`,
+`rg 'foo\(' .`, a path such as `'C:\app(1)'` and `git diff HEAD^` there; write `HEAD~1`, or use Bash.
+The cmdlets of the shipped list, such as `Select-String`, are not batch files and are not held to
+this. A shim can also split a word at `,`, `;` and `=`, so each piece is checked as a flag, in both
+shells.
+
+`git config --get` takes one setting name and nothing else: git before 2.46 lets `--no-get` cancel
+`--get`, and the line then writes the setting.
 
 `cmd.exe` also replaces `%NAME%` inside a quoted word, and the two `%` can sit in different words. So
 a PowerShell line with two or more `%` is refused: `git log --format=%h` runs,
