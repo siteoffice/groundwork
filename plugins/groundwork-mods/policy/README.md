@@ -213,6 +213,11 @@ command. Keep your own backups and read the log. Known limits:
 - The agent can write a `CLAUDE.md` or `AGENTS.md` into a drafts folder, and Claude Code may load
   it as instructions when it works there. The policy checks the calls that follow as usual.
 - A reading command can read a network path (`\\host\share`), which contacts that host.
+- In PowerShell, a `python` or `py` that is a batch file which reads its arguments again (pyenv-win
+  writes such shims) lets the loop command create flow files outside the project, through a
+  `--root` value that holds a `%` or a comma.
+- In PowerShell, a `git` that is a batch file with delayed expansion switched on can turn a quoted
+  word with `!`, such as `'--out!put=x'`, into a flag that writes a file.
 - A short name with a hash (`GR1A2B~1`) in a shell command is not recognised as `.groundwork`.
 - With no policy file and no `.groundwork\` folder above it, the project is the folder the agent
   works in at that moment, so it moves with `cd`.
