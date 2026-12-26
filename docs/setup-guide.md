@@ -136,10 +136,12 @@ see the README) says the same in words: "BurnMon is not installed", "BurnMon is 
 1. Make a folder for the work and open Claude Code in it.
 2. Say: "Start a flow for <your idea>". The `one-loop` skill takes it from there.
 3. You decide at two gates: spec and accept. Learnings run without a gate. At spec you approve,
-   reject (do not build this step) or park (pause, answer later). At accept you ship (accept and
-   merge), hold (send back) or park. Old records stay readable: older flows keep their old gate
-   codes and still read; the 0.5.0 entry in `CHANGELOG.md` lists how they map.
-4. Say "ship" at the accept gate when you accept the result. That writes a receipt, a readable page and a JSON
+   reject (this spec will not do: you then choose a new spec, or skip the step) or park (pause,
+   answer later). At accept you ship (accept), hold (send back) or park. Groundwork merges
+   nothing. Old records stay readable: older flows keep their old gate codes and still read; the
+   0.5.0 entry in `CHANGELOG.md` lists how they map.
+4. If the step changes code, turn on work mode first (below). The agent shows you the command.
+5. Say "ship" at the accept gate when you accept the result. That writes a receipt, a readable page and a JSON
    file, under `flows\<project>\<slug>\receipts\`. It is self-issued and not signed: your own
    record, not proof to anyone else.
 
@@ -153,6 +155,9 @@ a finished example; open it to see where the words go.
 
 ## See the board
 
+The board writes one HTML file, so an agent needs work mode to run it. In your own terminal you
+need nothing extra.
+
 ```powershell
 # runs in: PowerShell on Windows. cwd: the folder of this checkout.
 py -3 .\plugins\groundwork\board\render_board.py node .\templates\molenwerk
@@ -165,16 +170,45 @@ python3 ./plugins/groundwork/board/render_board.py node ./templates/molenwerk
 
 Open `_board\board.html` in a browser. It is one file and it only reads your folders.
 
-## Turn on write access
+## Turn on work mode
 
-Out of the box the agent can read and write drafts. It cannot change other files, send anything,
-or delete without a named person. That is the agent policy in `groundwork-mods`; the rules are in
-`plugins\groundwork-mods\policy\README.md`. To let the agent change files, set `"mode": "work"` in
-`.groundwork\agent-policy.json` in your project, and add `.groundwork/` to the project's
-`.gitignore`. Sends and deletes stay blocked.
+Out of the box the agent reads, runs the loop, and writes drafts and the notes of a flow (and of
+handovers). Other shell commands and file writes are refused unless you open more yourself, and so
+is a file write into a `.claude` folder, also inside drafts. That
+is the agent policy in `groundwork-mods`; the rules, the keys (`records`, `tools`,
+`send.alwaysWords` and the rest) and the limits are in
+[the policy README](../plugins/groundwork-mods/policy/README.md). It is a guardrail, not a lock: a
+read-only git command still runs what your own git settings name.
 
-The policy is a guardrail, not a lock. It stops an agent doing the work the normal way. It does not
-stop you, and it cannot see a command it does not recognise once you are in work mode.
+To let the agent change code, the file `.groundwork\agent-policy.json` in your project holds:
+
+```json
+{ "mode": "work" }
+```
+
+One command creates the folder and the file. It does not overwrite a file that exists: change the
+value of `mode` in that file instead. Run it yourself; the policy refuses it to the agent.
+
+```powershell
+# runs in: PowerShell. cwd: your project folder.
+if (Test-Path .groundwork\agent-policy.json) { 'The file exists. Set "mode" to "work" in it.' } else { New-Item -ItemType Directory -Force .groundwork | Out-Null; Set-Content .groundwork\agent-policy.json '{ "mode": "work" }' }
+```
+
+```bash
+# runs in: bash or zsh on macOS or Linux. cwd: your project folder.
+if [ -e .groundwork/agent-policy.json ]; then echo 'The file exists. Set "mode" to "work" in it.'; else mkdir -p .groundwork && echo '{ "mode": "work" }' > .groundwork/agent-policy.json; fi
+```
+
+Add `.groundwork/` to the project's `.gitignore`.
+
+- In work mode the agent may change files, also outside the project folder, and run commands. The
+  policy stops the usual ways to push, send and delete. It does not understand every command. Keep
+  your own backups.
+- The git guard stops raw commit, push and merge. It needs PowerShell. Without it, which is common
+  on a Mac and on Linux, nothing stops a commit in work mode.
+- The policy cannot see whether you gave a verdict. The skill tells the agent to ask you.
+
+The policy is a guardrail, not a lock. It does not stop you.
 
 ## Tested on
 

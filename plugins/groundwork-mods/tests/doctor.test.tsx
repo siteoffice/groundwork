@@ -277,7 +277,7 @@ describe('pane', () => {
     expect(await ui.find({ type: 'Text', text: /BurnMon is installed but not running/ })).toBeDefined()
     expect(await ui.find({ key: 'fix-burnmon' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: '◐' })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: '○' })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /not installed/ })).toBeUndefined()
     await ui.unmount()
   })
   test('an unreadable snapshot file is amber, not a crash', async ($, on) => {
@@ -296,6 +296,51 @@ describe('pane', () => {
     const ui = await openWithSnapshot($, on, { home: '', snapshot: 'fresh' })
     expect(await ui.find({ type: 'Text', text: /not installed/ })).toBeDefined()
     await ui.unmount()
+  })
+})
+
+describe('policy mode', () => {
+  const file = 'C:/work/shop/.groundwork/agent-policy.json'
+  const rows = (patch: Partial<DoctorFacts>) => buildReport({ ...good, ...patch }).filter(p => p.id.startsWith('policy'))
+
+  test('read-only without a file shows the command for the system', async () => {
+    const win = rows({ policy: { mode: 'read-only', file, exists: false, off: false } })
+    expect(win.map(p => p.title)).toEqual(['Agent policy: read-only'])
+    expect(win[0]?.ok).toBe(false)
+    expect(win[0]?.level).toBe('optional')
+    expect(win[0]?.tone).toBe('grey')
+    expect(win[0]?.note).toContain(file)
+    expect(win[0]?.note).toContain('{ "mode": "work" }')
+    expect(win[0]?.fix).toContain('Test-Path .groundwork\\agent-policy.json')
+    expect(win[0]?.fixWhere).toBe('PowerShell in C:/work/shop')
+    const mac = rows({ isWindows: false, isMac: true, policy: { mode: 'read-only', file, exists: false, off: false } })
+    expect(mac[0]?.fix).toContain('mkdir -p .groundwork')
+    // With no fact at all the row still says read-only.
+    expect(rows({}).map(p => p.title)).toEqual(['Agent policy: read-only'])
+  })
+
+  test('work with a file says how to go back, and says when the policy is off', async () => {
+    const work = rows({ policy: { mode: 'work', file, exists: true, off: false } })
+    expect(work.map(p => p.title)).toEqual(['Agent policy: work'])
+    expect(work[0]?.fix).toBe('Set "mode" to "read-only" in ' + file + '.')
+    expect(work[0]?.note).not.toContain('policyOffFolders')
+    const off = rows({ policy: { mode: 'read-only', file, exists: true, off: true } })
+    expect(off[0]?.fix).toBe('Set "mode" to "work" in ' + file + '.')
+    expect(off[0]?.note).toContain('The policy is off in this folder')
+  })
+
+  test('an unknown value gives both rows, and the first says read-only', async () => {
+    const two = rows({ policy: { mode: 'Work', file, exists: true, off: false } })
+    expect(two.map(p => p.title)).toEqual(['Agent policy: read-only', 'The mode in agent-policy.json is not known'])
+    expect(two[1]?.level).toBe('recommended')
+    expect(two[1]?.ok).toBe(false)
+    expect(two[1]?.why).toContain('"Work"')
+  })
+
+  test('the mode row never changes the tally of a good setup', async () => {
+    for (const mode of ['read-only', 'work']) {
+      expect(summary(buildReport({ ...good, policy: { mode, file, exists: true, off: false } }))).toEqual({ required: 0, recommended: 0 })
+    }
   })
 })
 

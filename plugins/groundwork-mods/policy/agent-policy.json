@@ -14,7 +14,8 @@
       "send", "post", "publish", "reply", "tweet", "email", "mail", "schedule",
       "forward", "submit", "broadcast", "notify", "invite"
     ],
-    "allowTools": []
+    "allowTools": [],
+    "alwaysWords": ["send", "post", "publish", "submit", "broadcast", "tweet", "schedule"]
   },
   "draftWords": ["draft"],
   "delete": {
@@ -33,7 +34,7 @@
     "cd", "set-location", "pushd", "popd", "ls", "dir", "cat", "type", "pwd", "echo", "head",
     "tail", "wc", "cut", "diff", "stat", "du", "df", "basename", "dirname", "realpath",
     "whoami", "true", "false", "test", "grep", "rg", "findstr",
-    "get-childitem", "get-item", "get-content", "get-location", "get-date", "get-command",
+    "get-childitem", "get-item", "get-content", "get-location", "get-date",
     "get-filehash", "resolve-path", "split-path", "join-path", "select-string", "test-path",
     "measure-object", "select-object", "where-object", "sort-object", "format-list",
     "format-table", "which", "where"
@@ -41,7 +42,8 @@
   "readOnlyExact": [
     "git branch", "git branch --list", "git branch -a", "git branch -r", "git branch -v",
     "git branch -vv", "git branch --show-current", "git remote -v", "python --version",
-    "py -3 --version", "node --version"
+    "py -3 --version", "node --version",
+    "python3 --version", "py --version"
   ],
   "blockedArgs": [
     "--output", "--ext-diff", "--upload-pack", "--pre", "--textconv", "--exec-path",
@@ -49,5 +51,26 @@
   ],
   "readWords": ["get", "list", "read", "search", "query", "fetch", "find", "show", "describe", "view", "lookup", "count"],
   "log": ".groundwork/agent-log.ndjson",
-  "undoFolder": ".groundwork/undo"
+  "undoFolder": ".groundwork/undo",
+  "records": {
+    "folders": ["flows", "handovers"],
+    "extensions": [".md"]
+  },
+  "tools": {
+    "readOnly": [
+      "Read", "Glob", "Grep", "LSP",
+      "WebFetch", "WebSearch", "ToolSearch", "Skill",
+      "Agent", "SendMessage", "ListAgents", "ListConnectors",
+      "ListPlugins", "ListSkills", "SearchMcpRegistry", "SearchPlugins",
+      "SearchSkills", "ListMcpResourcesTool", "ReadMcpResourceTool", "ReadMcpResourceDirTool",
+      "GetTask", "TaskCreate", "TaskGet", "TaskList",
+      "TaskUpdate", "TaskStop", "TodoWrite", "CronList",
+      "Poll", "WaitForMcpServers", "FetchInboxMessage", "ReadNotifications",
+      "ReadWidgetContext", "AskUserQuestion", "EnterPlanMode", "ExitPlanMode",
+      "SendUserMessage", "SendUserFile", "ReportFindings", "ProposeGoal",
+      "WrapUp", "EndConversation", "SuggestConnectors", "SuggestPluginInstall",
+      "SuggestSkills", "ShowOnboardingRolePicker", "OfferChromeSetup"
+    ],
+    "allow": []
+  }
 }

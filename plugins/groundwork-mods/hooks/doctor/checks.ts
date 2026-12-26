@@ -56,6 +56,47 @@ export function atLeast(v: string, min: string): boolean {
 
 const shell = (f: DoctorFacts) => (f.isWindows ? 'PowerShell' : 'Terminal')
 
+// The command a person runs in the project folder to start work mode. It never overwrites a file.
+const MODE_COMMAND_WINDOWS = `if (Test-Path .groundwork\\agent-policy.json) { 'The file exists. Set "mode" to "work" in it.' } else { New-Item -ItemType Directory -Force .groundwork | Out-Null; Set-Content .groundwork\\agent-policy.json '{ "mode": "work" }' }`
+const MODE_COMMAND_POSIX = `if [ -e .groundwork/agent-policy.json ]; then echo 'The file exists. Set "mode" to "work" in it.'; else mkdir -p .groundwork && echo '{ "mode": "work" }' > .groundwork/agent-policy.json; fi`
+
+// The mode row is always shown and is never something to fix: optional and grey, so it keeps its
+// fix and copy button. Only the exact value 'work' is work mode; anything else is read-only.
+function policyRows(f: DoctorFacts): Probe[] {
+  const p = f.policy ?? { mode: 'read-only', file: '.groundwork/agent-policy.json', exists: false, off: false }
+  const work = p.mode === 'work'
+  const other = work ? 'read-only' : 'work'
+  const create = !work && !p.exists
+  const folder = p.file.replace(/\/?\.groundwork\/agent-policy\.json$/, '')
+  const rows: Probe[] = [
+    {
+      id: 'policy',
+      title: 'Agent policy: ' + (work ? 'work' : 'read-only'),
+      level: 'optional',
+      ok: false,
+      tone: 'grey',
+      why: work
+        ? 'The agent may change files and run commands. To go back to read-only, change the value in the file.'
+        : 'The agent reads, runs the loop, and writes drafts and the notes of a flow. Changing code needs work mode.',
+      note: (p.off ? 'The policy is off in this folder (policyOffFolders), so the mode does not apply here. ' : '') + 'File: ' + p.file + '. Content for ' + other + ' mode: { "mode": "' + other + '" }',
+      fix: create ? (f.isWindows ? MODE_COMMAND_WINDOWS : MODE_COMMAND_POSIX) : 'Set "mode" to "' + other + '" in ' + p.file + '.',
+      fixWhere: create ? shell(f) + (folder ? ' in ' + folder : ' in the project folder') : 'Your editor',
+    },
+  ]
+  if (f.policy && !work && p.mode !== 'read-only') {
+    rows.push({
+      id: 'policymode',
+      title: 'The mode in agent-policy.json is not known',
+      level: 'recommended',
+      ok: false,
+      why: 'Found "' + p.mode + '". Only "work" and "read-only" are known, so the policy treats it as read-only.',
+      fix: 'Set "mode" to "read-only" or "work" in ' + p.file + '.',
+      fixWhere: 'Your editor',
+    })
+  }
+  return rows
+}
+
 export function buildReport(f: DoctorFacts): Probe[] {
   const out: Probe[] = []
   const win = f.isWindows
@@ -210,6 +251,7 @@ export function buildReport(f: DoctorFacts): Probe[] {
     }
   }
   out.push(probe)
+  out.push(...policyRows(f))
   if (f.agentLog) {
     out.push({
       id: 'agentlog',

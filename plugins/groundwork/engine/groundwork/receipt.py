@@ -5,7 +5,7 @@ readable HTML page. Both say plainly that the receipt is self-issued and not sig
 record you keep for yourself, not proof to a third party.
 
 Only a "ship" verdict at the accept gate writes a receipt. "hold", "park" and a rejected gate write nothing.
-Stdlib only. Python 3.8+.
+Stdlib only. Python 3.9+.
 """
 from __future__ import annotations
 

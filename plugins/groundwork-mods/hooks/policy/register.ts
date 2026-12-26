@@ -5,10 +5,11 @@
 
 import type { EngineInterface, Register } from 'claude-code'
 
-import { decide, parents, receiptId, undoNote } from './policy'
+import { ownScripts, resolvePath } from '../engine'
+import { decide, parents, receiptId, SHELL_TOOLS, undoNote } from './policy'
 import type { Approval, Decision, Policy } from './policy'
 
-const PROJECT_POLICY = '.groundwork/agent-policy.json'
+export const PROJECT_POLICY = '.groundwork/agent-policy.json'
 
 async function readJson<T>($: EngineInterface, path: string, fallback: T): Promise<T> {
   try {
@@ -23,7 +24,7 @@ export async function loadPolicy($: EngineInterface, root: string): Promise<Poli
   const shipped = await readJson<Policy | null>($, $.plugin.root + '/policy/agent-policy.json', null)
   if (!shipped) throw new Error('the policy file is missing from the plugin')
   const own = await readJson<Partial<Policy>>($, root + '/' + PROJECT_POLICY, {})
-  return { ...shipped, ...own, send: { ...shipped.send, ...(own.send ?? {}) }, delete: { ...shipped.delete, ...(own.delete ?? {}) } }
+  return { ...shipped, ...own, send: { ...shipped.send, ...(own.send ?? {}) }, delete: { ...shipped.delete, ...(own.delete ?? {}) }, tools: { ...shipped.tools, ...(own.tools ?? {}) } as Policy['tools'] }
 }
 
 let counter = 0
@@ -112,6 +113,30 @@ export function isOff(cwd: string, folders: string[]): boolean {
   return folders.some(f => c === f || c.startsWith(f + '/'))
 }
 
+// Whether a script path in a command is Groundwork's own gw.py. Only a full path without '..'
+// counts; upper and lower case are the same only for a path with a drive letter.
+function ownCheck(scripts: string[]): (path: string) => boolean {
+  const key = (p: string) => (/^[a-zA-Z]:/.test(p) ? resolvePath(p).toLowerCase() : resolvePath(p))
+  const own = new Set(scripts.map(key))
+  return p => {
+    const slashed = p.replace(/\\/g, '/')
+    return /^([a-zA-Z]:)?\//.test(slashed) && !slashed.split('/').includes('..') && own.has(key(slashed))
+  }
+}
+
+// The text of each file, or null when it is missing or cannot be read.
+async function texts($: EngineInterface, paths: string[]): Promise<(string | null)[]> {
+  const out: (string | null)[] = []
+  for (const path of paths) {
+    try {
+      out.push((await $.fs.exists(path)) ? String(await $.fs.read(path)) : null)
+    } catch {
+      out.push(null)
+    }
+  }
+  return out
+}
+
 export const registerPolicy: Register = (on, options) => {
   const off = offFolders(options?.policyOffFolders)
   on('tool.call', async ($, e, next) => {
@@ -123,38 +148,62 @@ export const registerPolicy: Register = (on, options) => {
     const input = e as unknown as Record<string, unknown>
     const tool = String(input.tool ?? '')
     const approvals = await readJson<Approval[]>($, root + '/' + policy.delete.approvalFile, [])
-    const d: Decision = decide(policy, { tool, input }, { root, approvals, nowIso })
+    const command = SHELL_TOOLS.includes(tool) ? String(input.command ?? '') : ''
+    // The installed versions are looked up only for a command that can name the loop script.
+    const isOwnScript = command.includes('gw.py') ? ownCheck(await ownScripts($)) : undefined
+    const d: Decision = decide(policy, { tool, input }, { root, cwd, approvals, nowIso, isOwnScript })
     const log = root + '/' + policy.log
 
     if (d.action === 'deny') {
       await append($, log, { ts: nowIso, tool, decision: 'denied', kind: d.kind, why: d.why }, nowIso)
       return { deny: 'Groundwork policy: ' + d.why + '.' }
     }
-    if (d.action === 'allow') return next(e)
+
+    // In work mode a shell command can change the two policy files; say so when it happened. Nothing
+    // is restored: the person may have changed them.
+    const watched = command && policy.mode === 'work' ? [PROJECT_POLICY, policy.delete.approvalFile] : []
+    const paths = watched.map(f => root + '/' + f)
+    const changedSentence = async (before: (string | null)[]) => {
+      const after = await texts($, paths)
+      const files = watched.filter((_, i) => before[i] !== after[i]).map(f => f.slice(f.lastIndexOf('/') + 1))
+      if (!files.length) return ''
+      await append($, log, { ts: nowIso, tool, decision: 'policy-changed', files }, nowIso)
+      return 'Groundwork policy: ' + files.join(' and ') + ' changed while this command ran. Check it before you go on; nothing was restored.'
+    }
+    const before = await texts($, paths)
+
+    if (d.action === 'allow') {
+      const ran = await next(e)
+      const changed = await changedSentence(before)
+      if (!changed || ran.deny !== undefined) return ran
+      return { ...ran, context: [...(ran.context ?? []), changed] }
+    }
 
     // A write: keep the old copy first, run it, then log it with a receipt and an undo note.
     const receipt = receiptId(nowIso, (counter += 1))
-    let existed = false
+    let kept: 'copy' | 'new' | 'failed' = 'new'
     if (d.backup) {
       const path = d.target.replace(/\\/g, '/')
-      const full = /^([a-zA-Z]:)?\//.test(path) ? path : root + '/' + path
+      const full = /^([a-zA-Z]:)?\//.test(path) ? path : cwd + '/' + path
       try {
         if (await $.fs.exists(full)) {
           await $.fs.write(root + '/' + policy.undoFolder + '/' + receipt + '.bak', String(await $.fs.read(full)))
-          existed = true
+          kept = 'copy'
         }
       } catch {
-        existed = false
+        kept = 'failed'
       }
     }
     const ran = await next(e)
     const failed = ran.deny !== undefined || ran.isError === true
-    const undo = undoNote(d, receipt, policy.undoFolder, existed)
+    const undo = undoNote(d, receipt, policy.undoFolder, kept)
     await append($, log, {
       ts: nowIso, tool, decision: failed ? 'failed' : 'written', kind: d.kind, target: d.target,
       receipt, undo,
     }, nowIso)
-    if (failed || ran.deny !== undefined) return ran
-    return { ...ran, context: [...(ran.context ?? []), 'Groundwork receipt ' + receipt + '. ' + undo] }
+    const changed = await changedSentence(before)
+    if (ran.deny !== undefined) return ran
+    const notes = [...(failed ? [] : ['Groundwork receipt ' + receipt + '. ' + undo]), ...(changed ? [changed] : [])]
+    return notes.length ? { ...ran, context: [...(ran.context ?? []), ...notes] } : ran
   }).catch(($, e, next) => (next.called ? next(e) : { deny: 'Groundwork policy: the policy check failed, so this call was stopped. Run the Setup Doctor.' }))
 }

@@ -127,9 +127,10 @@ to it.
    guard do not run, and the rest still works.
 3. Pick a change you were going to make anyway, a small bug or a small feature. Say: "Start a flow
    for <that change>." `one-loop` creates the flow and stops at the spec gate.
-4. Answer the two gates. Spec: approve; reject (do not build this step); park (pause, answer later).
-   Accept: ship (accept and merge); hold (send back); park (pause, answer later). Learnings run
-   without a gate. In Groundwork, ship writes the receipt; the merge is yours to do.
+4. Answer the two gates. Spec: approve; reject (this spec will not do: you then choose a new
+   spec, or skip the step); park (pause, answer later). Accept: ship (accept); hold (send back);
+   park (pause, answer later). Learnings run without a gate. In Groundwork, ship writes the
+   receipt; the merge is yours to do. Changing code needs work mode (below).
    [docs/tour.md](docs/tour.md) shows every screen and what to do next.
 5. Say "ship" at the accept gate when you accept the result. The receipt lands in
    `flows\<project>\<slug>\receipts\`.
@@ -141,12 +142,31 @@ both in the same pull request. If your team does not want it in the repo, add `f
 
 What the agent may do there:
 
-- **Read and write drafts, out of the box.** It does not change your code until you set
-  `"mode": "work"` in `.groundwork\agent-policy.json` (see
-  [Turn on write access](docs/setup-guide.md#turn-on-write-access)). Add `.groundwork/` to
-  `.gitignore`. Sends and deletes stay blocked in work mode too.
-- **Never commit, push or merge.** The Git guard blocks raw git from the agent. You commit
-  yourself, in your own terminal, the way you do now.
+- Out of the box it reads, runs the loop, and writes drafts and the notes of a flow (and of
+  handovers). Other shell commands and file writes are refused unless you open more yourself,
+  and so is a file write into a `.claude` folder, also inside drafts. It is a guardrail, not a lock: the limits are in the
+  [policy](plugins/groundwork-mods/policy/README.md#what-this-is-not).
+- In work mode it may change files, also outside the project folder, and run commands. The policy
+  stops the usual ways to push, send and delete. It does not understand every command. Keep your
+  own backups.
+- The git guard stops raw commit, push and merge. It needs PowerShell. Without it, which is common
+  on a Mac and on Linux, nothing stops a commit in work mode.
+- The policy cannot see whether you gave a verdict. The skill tells the agent to ask you.
+
+To turn on work mode, the file `.groundwork\agent-policy.json` in your project holds
+`{ "mode": "work" }`. One command creates it; it does not overwrite a file that exists, so change
+the value in that file instead. Run it yourself, and add `.groundwork/` to `.gitignore`. More in
+[Turn on work mode](docs/setup-guide.md#turn-on-work-mode).
+
+```powershell
+# runs in: PowerShell. cwd: your project folder.
+if (Test-Path .groundwork\agent-policy.json) { 'The file exists. Set "mode" to "work" in it.' } else { New-Item -ItemType Directory -Force .groundwork | Out-Null; Set-Content .groundwork\agent-policy.json '{ "mode": "work" }' }
+```
+
+```bash
+# runs in: bash or zsh on macOS or Linux. cwd: your project folder.
+if [ -e .groundwork/agent-policy.json ]; then echo 'The file exists. Set "mode" to "work" in it.'; else mkdir -p .groundwork && echo '{ "mode": "work" }' > .groundwork/agent-policy.json; fi
+```
 
 Why the brakes: a plan nobody approved is a guess, and a chat window is a bad place to keep the
 only copy of a decision. The gates make a change slower. They also leave a record you can read
@@ -163,7 +183,8 @@ Starting from an empty folder instead: say "set up my company hub", or copy
 - **The record lives in your folder.** A flow is plain files: `flow.json` and a log. Look at
   `templates\skeleton\` and `templates\molenwerk\` for the layout.
 - **You decide at the gates.** The engine has two: spec and accept. Learnings run without a gate. No step
-  moves without your verdict. `plugins\groundwork\skills\one-loop\SKILL.md` is the whole procedure.
+  passes a gate without a recorded verdict, and the skill tells the agent to record only yours.
+  `plugins\groundwork\skills\one-loop\SKILL.md` is the whole procedure.
 - **A sprint for a larger step.** `plugins\groundwork\skills\sprint\SKILL.md` builds one approved
   step on its own branch: the spec's tests, then a blind check by a fresh agent, five rounds at
   most, then a report. It runs only with you present, and the report's Close-out block is written
@@ -173,11 +194,13 @@ Starting from an empty folder instead: say "set up my company hub", or copy
   shows both cases.
 - **Old records stay readable.** Older flows keep their old gate codes and still read; the 0.5.0
   entry in `CHANGELOG.md` lists how they map. Nothing is rewritten.
-- **The agent starts read-only.** It may write drafts, it cannot send, and it cannot delete
-  without a named person. Every write is logged with a receipt and an undo note. The rules are one
-  plain file: `plugins\groundwork-mods\policy\agent-policy.json`.
+- **The agent starts read-only.** It may write drafts and flow notes. The policy stops the usual
+  ways to send, and a delete it recognises needs a named person. A write it lets through gets a log
+  line with a receipt and an undo note; a command has no automatic undo, and the note says so. The
+  rules are one plain file: `plugins\groundwork-mods\policy\agent-policy.json`.
 - **A board that only reads.** `plugins\groundwork\board\render_board.py` draws a folder tree as
-  one static HTML file.
+  one static HTML file. It writes that file, so the agent needs work mode to run it. Your own
+  terminal is not affected.
 - **A git guard in agent sessions.** `plugins\groundwork\hooks\hooks.json` denies raw mutating git
   (`commit`, `push`, `merge` and the like) from the agent and points it at the `siteoffice-git`
   steps. `git status` and other read-only git still run.
@@ -231,7 +254,8 @@ last N days (30 by default). It measures how many times you had to step in per f
 work, silent failures, secret exposures, hook and MCP health, and which skills you used and which
 you did not. It reads only your own transcripts on your machine, uploads nothing and never opens
 a `.env` file. Secrets are scrubbed and never stored: the report keeps the session, the date and
-the kind, nothing else.
+the kind, nothing else. Retro writes its report outside `flows\`, so the agent needs work mode to
+run it.
 
 The report lands in `<root>\retro\YYYY-MM\` as `report.md`, `report.html` and `metrics.json`. Each
 separate world you name gets its own report in its own folder and is never mixed into the main
@@ -248,7 +272,7 @@ and nothing is registered for you.
 | `fleet` (the Fleet) | off | `/config`, Groundwork Mods row "Fleet", or `pluginConfigs` in `settings.json` |
 | `gitLane` (the Git lane) | off | `/config`, Groundwork Mods row "Git lane", or `pluginConfigs` in `settings.json` |
 | `policyOffFolders` (agent policy off in these folders) | empty | `/config`, Groundwork Mods row "Policy off in these folders", or `pluginConfigs` in `settings.json`; folder paths separated by semicolons |
-| `mode` of the agent policy | `read-only` (`work` lets the agent write in the project) | `.groundwork\agent-policy.json` in your project; it overrides the plugin's `plugins\groundwork-mods\policy\agent-policy.json` |
+| `mode` of the agent policy | `read-only` (`work` lets the agent change files, also outside the project, and run commands) | `.groundwork\agent-policy.json` in your project; it overrides the plugin's `plugins\groundwork-mods\policy\agent-policy.json` |
 | Retro `period_days` | 30 | `<root>\retro\config.json` |
 | Retro `token_ceiling` | empty (stored for the later apply step only) | `<root>\retro\config.json` |
 | Retro `worlds` | none (each is a folder plus its own report folder) | `<root>\retro\config.json` |
@@ -267,15 +291,16 @@ Plain Mode (`/plain`, inside the Fleet) is off until you switch it on. Then it m
 calls on your own quota: about 1,100 tokens for each "So what" and about 400 for each question
 set, capped at 50,000 tokens a day. Each call adds one line to `~/.burnmon/overhead/<day>.ndjson`.
 
-The rest of the agent policy (draft folders, send and delete lists, approvers, log and undo
-folders) is in [plugins\groundwork-mods\policy\README.md](plugins/groundwork-mods/policy/README.md).
+The rest of the agent policy (draft folders, `records` for flow notes, `tools` for built-in tools,
+`send.alwaysWords` and the other send and delete lists, approvers, log and undo folders) is in [plugins\groundwork-mods\policy\README.md](plugins/groundwork-mods/policy/README.md).
 Where the engine keeps flows and receipts is in
 [plugins\groundwork\engine\README.md](plugins/groundwork/engine/README.md).
 
 ## 6. Limits and known issues
 
-This is a beta, built and used daily by one person. It runs on your own machine and changes
-nothing outside the folders you point it at. It comes with no warranty (see [LICENSE](LICENSE)).
+This is a beta, built and used daily by one person. It runs on your own machine. In work mode the
+agent can change files outside your project folder. It comes with no warranty (see
+[LICENSE](LICENSE)).
 
 What I measured, by running it: the engine carries 1021 passing tests, the board 197, the
 repository's pytest suite 629, the `siteoffice-git` engine 451 and the mods suite 209, all green
@@ -320,16 +345,19 @@ What it does not do, or not yet:
 - **The board follows folders upward.** It looks for a funnel folder in the parent folders. Put
   your checkout somewhere with no `00_funnel` above it, or the board shows that funnel too.
 - **The agent policy is a guardrail, not a lock.** It cannot see a link that leads out of a
-  folder, and in work mode it cannot judge a command it does not know.
+  folder, and in work mode it cannot judge a command it does not know. The
+  [known limits](plugins/groundwork-mods/policy/README.md#what-this-is-not) are listed with the
+  policy.
 - **The work step runs in your session,** as plain work or as a sprint. The engine folder also
   holds a headless launcher, `sprint_runner.py`, that no skill calls and that is not supported in
   this release.
 - **`siteoffice-git` and the agent policy disagree on pushing.** The skill saves, proposes and
-  lands a change with `git push` and a pull request. The policy blocks every push, in work mode
-  too, so you run the push or the merge yourself. The skill's own engine ships in
+  lands a change with `git push` and a pull request. The policy blocks a push written in an agent's
+  command, in work mode too. It does not see the push that the skill's own script makes, so in work
+  mode the agent can push through it. The skill's engine ships in
   `plugins\groundwork\engine\sync`.
-- **The Git lane runs git when you press its button.** The agent policy blocks every agent push.
-  A push or merge you start from a lane button is your own action, so the policy does not see it.
+- **The Git lane runs git when you press its button.** A push or merge you start from a lane button
+  is your own action, so the policy does not see it.
 - **In a SiteOffice repo the Git lane, the Setup Doctor and the `siteoffice-git` launcher run only
   an engine you installed.** They take `SITEOFFICE_SYNC_DIR` first, else the engine the
   `groundwork` plugin ships. A repo can no longer name its own engine: `settings.git.engine` in

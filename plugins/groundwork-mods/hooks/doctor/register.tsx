@@ -12,7 +12,7 @@ import { buildReport, summary } from './checks'
 import { engineFor, engineIO } from '../engine'
 import type { IgnoredReason } from '../engine'
 import { readBurnmon } from '../burnmon'
-import { agentLogFailure, loadPolicy, projectRoot } from '../policy/register'
+import { agentLogFailure, isOff, loadPolicy, offFolders, PROJECT_POLICY, projectRoot } from '../policy/register'
 import type { DoctorFacts } from '../types'
 
 const PANE = 'groundwork-doctor'
@@ -32,7 +32,7 @@ async function run($: EngineInterface, argv: string[], cwd?: string) {
 }
 
 // Gathers every fact the checks need. Nothing here changes anything.
-async function gather($: EngineInterface): Promise<DoctorFacts> {
+async function gather($: EngineInterface, off: string[]): Promise<DoctorFacts> {
   const cwd = await $.session.cwd()
   const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? ''
   const isWindows = /^[a-zA-Z]:/.test(cwd) || (await $.env.get('OS')) === 'Windows_NT'
@@ -87,7 +87,16 @@ async function gather($: EngineInterface): Promise<DoctorFacts> {
   const needsBell = !(term.includes('iterm') || term.includes('ghostty') || term.includes('kitty') || (await $.env.get('KITTY_WINDOW_ID')))
   const v = await $.session.version().catch(() => ({ version: '' }))
   const fullscreen = await read($, isFullscreen)
-  const sendAllowTools = await loadPolicy($, await projectRoot($, cwd)).then(p => (Array.isArray(p.send.allowTools) ? p.send.allowTools.filter(n => typeof n === 'string') : []),() => [] as string[])
+  const policyRoot = await projectRoot($, cwd)
+  const loaded = await loadPolicy($, policyRoot).catch(() => null)
+  const sendAllowTools = Array.isArray(loaded?.send.allowTools) ? loaded.send.allowTools.filter(n => typeof n === 'string') : []
+  const policyFile = policyRoot.replace(/\/+$/, '') + '/' + PROJECT_POLICY
+  const policy = {
+    mode: loaded ? String(loaded.mode) : 'read-only',
+    file: policyFile,
+    exists: await $.fs.exists(policyFile).catch(() => false),
+    off: isOff(cwd, off),
+  }
   return {
     isWindows,
     isMac,
@@ -106,14 +115,15 @@ async function gather($: EngineInterface): Promise<DoctorFacts> {
     burnmon: await readBurnmon($, home),
     agentLog: agentLogFailure(),
     sendAllowTools,
+    policy,
   }
 }
 
-async function check($: EngineInterface) {
+async function check($: EngineInterface, off: string[]) {
   if (await read($, isChecking)) return
   await update($, isChecking, () => true)
   try {
-    const f = await gather($)
+    const f = await gather($, off)
     const at = await $.clock.now()
     await update($, facts, () => f)
     await update($, checkedAt, () => at)
@@ -123,8 +133,8 @@ async function check($: EngineInterface) {
 }
 
 // Once a day at most: a toast when a required check fails.
-async function nudge($: EngineInterface) {
-  await check($)
+async function nudge($: EngineInterface, off: string[]) {
+  await check($, off)
   const f = await read($, facts)
   if (!f) return
   const s = summary(buildReport(f))
@@ -135,10 +145,11 @@ async function nudge($: EngineInterface) {
   $.ui.toast('Setup: ' + s.required + ' thing' + (s.required > 1 ? 's' : '') + ' to fix before Groundwork works · /setup-doctor')
 }
 
-export const registerDoctor: Register = on => {
+export const registerDoctor: Register = (on, options) => {
+  const off = offFolders(options?.policyOffFolders)
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'setup-doctor', description: 'Check that Groundwork is set up on this computer, with a copyable fix for each gap' })
-    $.clock.after(3000, () => nudge($).catch(() => undefined))
+    $.clock.after(3000, () => nudge($, off).catch(() => undefined))
     return next(e)
   })
 
@@ -147,7 +158,7 @@ export const registerDoctor: Register = on => {
     const theme = (await $.config.list()).find(row => row.key === 'theme')
     await update($, isLight, () => String(theme?.value ?? '').includes('light'))
     await $.ui.open({ id: PANE, title: 'Setup' })
-    $.clock.after(0, () => check($).catch(() => undefined))
+    $.clock.after(0, () => check($, off).catch(() => undefined))
     return {}
   })
 
@@ -162,7 +173,7 @@ export const registerDoctor: Register = on => {
     const busy = await read($, isChecking)
     const probes = f ? buildReport(f) : []
     const s = summary(probes)
-    const recheck = [{ key: 'recheck', glyph: '↻', tip: 'Check again', onPress: () => check($) }]
+    const recheck = [{ key: 'recheck', glyph: '↻', tip: 'Check again', onPress: () => check($, off) }]
     const row = (p: (typeof probes)[number]) => {
       const fixChip = {
         key: 'fix-' + p.id,

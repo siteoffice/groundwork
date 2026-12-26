@@ -63,13 +63,13 @@ py -3 .\plugins\groundwork\board\render_board.py flows <your folder>\flows
 
 **What you see:** The flow "molenwerk / add-a-stock-check" with the badge awaiting-owner, the stage execute, the spec gate with its token, and the one step "build the stock check", counted from 0.
 
-**What it means:** The idea has been shaped and broken into steps, and the flow stopped. The spec gate is gate 1 of 2: before the step is built, Claude writes a short spec of what changes, what stays, and how you check it. You approve the spec, not the code. The flow waits as a saved file, so you can come back tomorrow.
+**What it means:** The idea has been shaped and broken into steps, and the flow stopped. The spec gate is gate 1 of 2: before the step is built, Claude writes a short spec of what changes, what stays, and how you check it, in the flow folder, and names that file with `--spec` when it opens the gate. You approve the spec, not the code. The flow waits as a saved file, so you can come back tomorrow.
 
-**What you do next:** Read the spec. Say approve, reject or park. After approve, Claude does the work with you in the same session.
+**What you do next:** Read the spec. Say approve, reject or park. After approve, Claude does the work with you in the same session. Changing code needs work mode: Claude shows you the command, and you run it (see [the setup guide](setup-guide.md#turn-on-work-mode)).
 
 <!-- tour:spec -->
 ```text
-> gw advance molenwerk/add-a-stock-check
+> gw advance molenwerk/add-a-stock-check --spec flows/molenwerk/add-a-stock-check/spec-1.md
 stage=execute status=awaiting-owner step=1/1 phase=grill | GATE spec open, token FLOW-MOLENWERK-add-a-stock-check-spec-S0-<stamp>, verdicts: approve, reject, park
 > gw gate molenwerk/add-a-stock-check approve
 stage=execute status=decided step=1/1 phase=grill | GATE spec decided: approve. Run advance to apply it
@@ -125,8 +125,23 @@ receipt data: <copy>/flows/molenwerk/add-a-stock-check/receipts/step-01.json
 > gw advance molenwerk/add-a-stock-check
 stage=execute status=running step=1/1 phase=learn
 > gw advance molenwerk/add-a-stock-check
-stage=closed status=closed step=2/1 phase=learn
+stage=closed status=closed step=1/1 phase=learn
 ```
 <!-- /tour:learn -->
 
 After the last step, one more advance closes the flow. That is the whole loop.
+
+## When you do not say yes
+
+Every verdict has a next step. You answer in plain words; Claude runs the command.
+
+- **Reject, at the spec gate.** Claude asks: new spec, or skip this step? For a new spec it runs
+  `advance` with `--respec`, writes the spec and names it with `--spec`. To leave the step out it
+  runs `advance` with `--skip` and your reason: the next step starts, or the flow closes.
+- **Hold, at the accept gate.** `advance` puts the flow back at the work step, with no receipt.
+  After the work, the accept gate opens again. In a folder that the Foreman driver runs, the
+  command is refused and you continue there.
+- **Park, at either gate.** The flow pauses. `resume` starts it at the same place, and the next
+  `advance` opens the gate again. At the spec gate the spec is named with `--spec` again.
+
+A flow that will never finish is closed with `close` and a reason.

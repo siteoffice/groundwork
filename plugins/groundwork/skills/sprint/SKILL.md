@@ -120,7 +120,17 @@ Never work on `main` or `master`.
 The agent can write code only when the agent policy is in `work` mode. In `read-only` mode it
 cannot. The person sets `"mode": "work"` in `.groundwork\agent-policy.json` in the project,
 because the agent cannot write inside `.groundwork\`. After the sprint, the person sets it back
-to `read-only`.
+to `read-only`. This command creates the file with work mode; give it to the person:
+
+```powershell
+# you run this, not the agent. PowerShell, in the project folder.
+if (Test-Path .groundwork\agent-policy.json) { 'The file exists. Set "mode" to "work" in it.' } else { New-Item -ItemType Directory -Force .groundwork | Out-Null; Set-Content .groundwork\agent-policy.json '{ "mode": "work" }' }
+```
+
+```bash
+# you run this, not the agent. bash or zsh, in the project folder.
+if [ -e .groundwork/agent-policy.json ]; then echo 'The file exists. Set "mode" to "work" in it.'; else mkdir -p .groundwork && echo '{ "mode": "work" }' > .groundwork/agent-policy.json; fi
+```
 
 ## The loop, five rounds at most
 
