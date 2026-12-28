@@ -2,6 +2,7 @@
   "schemaVersion": 2,
   "type": "project",
   "name": "groundwork",
+  "state": "active",
   "parent": "ZeroNonsense.dev",
   "children": [],
   "language": "en",
